@@ -64,7 +64,17 @@ export function createApp(env=process.env,fetcher=fetch){
   const configured=Boolean(env.AI_API_KEY&&env.AI_MODEL&&(publicAccess||env.CHAT_ACCESS_TOKEN?.length>=20)&&origins.size);
   const apiBase=new URL(env.AI_BASE_URL||'https://ai.starimg.ru');
   if(apiBase.protocol!=='https:'||apiBase.username||apiBase.password||apiBase.search||apiBase.hash)throw Error('AI_BASE_URL must be an HTTPS URL without credentials or query');
-  const apiURL=apiBase.href.replace(/\/$/,'').replace(/\/v1$/,'')+'/v1/messages';
+  const normalizeRequestURL=(base)=>{
+    let url=base.href.replace(/\/$/,'');
+    if(/\/v1\/messages?$/i.test(url)){
+      url=url.replace(/\/v1\/messages?$/i,'/v1');
+    }else if(/\/messages?$/i.test(url)){
+      url=url.replace(/\/messages?$/i,'');
+    }
+    if(/\/v1$/i.test(url))return url+'/messages';
+    return url+'/v1/messages';
+  };
+  const apiURL=normalizeRequestURL(apiBase);
   const maxDaily=Number(env.DAILY_REQUEST_LIMIT||100);
   if(!Number.isInteger(maxDaily)||maxDaily<0||maxDaily>10000)throw Error('Invalid DAILY_REQUEST_LIMIT');
   const usageFile=env.USAGE_FILE||fileURLToPath(new URL('./data/usage.json',import.meta.url));
