@@ -1281,9 +1281,21 @@ function favorites(){return new Set(state.saved.filter(x=>x.kind==='favorite').m
 const navs=[['Accueil','house'],['Recherche','search'],['Catalogue','book-open'],['Véhicules','car-front'],['PO','clipboard-list'],['Chat','messages-square']];
 function navigation(){renderCatalogueNavigation();document.body.classList.toggle('page-chat',state.page==='Chat');document.body.classList.toggle('page-po',state.page==='PO');if(state.page==='PO'&&typeof openPO==='function')openPO(); $('#nav').innerHTML=navs.map(([n,i,page=n])=>`<button aria-label="${n}" title="${n}" data-page="${page}" class="${state.page===page?'active':''}" ${state.page===page?'aria-current="page"':''}>${icon(i)} <span class="nav-label">${n}</span></button>`).join('');$('#page-title').textContent=state.page==='Accueil'?'Aperçu de la flotte':state.page;$('#interpreted').textContent='';document.querySelectorAll('.vehicle-panel').forEach(p=>p.hidden=!['Accueil','Véhicules'].includes(state.page));$('#filter-bar').innerHTML=[state.model,state.category].filter(Boolean).map(s=>`<button data-clear>${esc(s)} ×</button>`).join('');icons();}
 const imageFor=n=>n.startsWith('SHINE MAX')?'shine-max.png':n.startsWith('SHINE')?'shine.png':n.startsWith('MAGE')?'mage.png':n.startsWith('HUGE')?'huge.png':({'BOX':'box.jpg','BOX EV':'box.jpg','CAPTAIN W':'captain-w.png','CAPTAIN 3400':'captain-3400.png','CAPTAIN 3500':'captain-3500.png','CAPTAIN 7500':'captain-7500.png','U-VAN':'uvan.png','BUS':'bus.png','KC':'kc.png','GX':'gx.png'}[n]||null);
-function renderModels(){if(!state.metadata)return;const priority=['SHINE 1.5','SHINE MAX','MAGE HEV','HUGE HEV','BOX EV'];const models=[...state.metadata.models].sort((a,b)=>(priority.includes(a.name)?priority.indexOf(a.name):99)-(priority.includes(b.name)?priority.indexOf(b.name):99));const card=(m,cv)=>{const img=imageFor(m.name);return `<div class="vehicle-action"><button class="vehicle ${state.model===m.name?'active':''}" ${cv?`data-cv="${esc(m.name)}"`:`data-model="${esc(m.name)}"`}><div class="vehicle-art ${img?'has-cutout':'model-only'}">${img?`<img class="vehicle-cutout" src="${DF_IMG[img.replace(/\.(png|jpg)$/,'.webp')]}" alt="Dongfeng ${esc(m.name)}" decoding="async">`:icon('truck')}</div><strong>${esc(m.name)}</strong><span class="vehicle-count">${cv?(typeof upcomingCount==='function'?upcomingCount(m.name).toLocaleString('fr-FR')+' pièces à venir':'Catalogue à venir'):m.count+' références'} ${icon('arrow-up-right')}</span></button><button class="vidange-button" data-vidange="${esc(m.name)}" aria-label="Vidange ${esc(m.name)}">${icon('droplets')} VIDANGE</button></div>`};
+const cvModelStats=Object.create(null);let cvStatsVersion=null,cvStatsLoading=false;
+function refreshCvModelStats(){
+ const version=state.metadata?.version||'';if(cvStatsLoading||cvStatsVersion===version)return;cvStatsLoading=true;
+ window.__dfCatalogue().then(catalogue=>{
+  if((state.metadata?.version||'')!==version)return;
+  for(const name of ['KC','GX']){
+   const records=catalogue.records.filter(p=>(p.applications||[]).includes(name));
+   cvModelStats[name]={count:records.length,inStock:records.filter(p=>partStockTotal(p)>0).length};
+  }
+  cvStatsVersion=version;renderModels();if(state.page==='Catalogue')renderCatalogueNavigation();
+ }).catch(error=>console.warn('KC/GX catalogue counts',error)).finally(()=>{cvStatsLoading=false;});
+}
+function renderModels(){if(!state.metadata)return;refreshCvModelStats();const priority=['SHINE 1.5','SHINE MAX','MAGE HEV','HUGE HEV','BOX EV'];const models=[...state.metadata.models].sort((a,b)=>(priority.includes(a.name)?priority.indexOf(a.name):99)-(priority.includes(b.name)?priority.indexOf(b.name):99));const card=m=>{const img=imageFor(m.name),cv=['KC','GX'].includes(m.name),stats=cvModelStats[m.name];return `<div class="vehicle-action"><button class="vehicle ${state.model===m.name?'active':''}" ${cv?`data-cv="${esc(m.name)}"`:`data-model="${esc(m.name)}"`}><div class="vehicle-art ${img?'has-cutout':'model-only'}">${img?`<img class="vehicle-cutout" src="${DF_IMG[img.replace(/\.(png|jpg)$/,'.webp')]}" alt="Dongfeng ${esc(m.name)}" decoding="async">`:icon('truck')}</div><strong>${esc(m.name)}</strong><span class="vehicle-count">${cv?(stats?stats.count.toLocaleString('fr-FR')+' références':'Chargement…'):m.count+' références'} ${icon('arrow-up-right')}</span></button><button class="vidange-button" data-vidange="${esc(m.name)}" aria-label="Vidange ${esc(m.name)}">${icon('droplets')} VIDANGE</button></div>`};
 const vp=models.filter(m=>m.name!=='BOX'&&m.group==='VP'),vul=models.filter(m=>m.name!=='BOX'&&m.group==='VUL'),cv=[{name:'KC'},{name:'GX'}];
-const set=vp.map(m=>card(m)).join('')+vul.map(m=>card(m)).join('')+cv.map(m=>card(m,true)).join('');const keep=$('#passenger').scrollLeft;$('#passenger').innerHTML=set+set.replace(/<div class="vehicle-action">/g,'<div class="vehicle-action loop-clone" aria-hidden="true">').replace(/<button /g,'<button tabindex="-1" ');$('#passenger').scrollLeft=keep;
+const set=vp.map(m=>card(m)).join('')+vul.map(m=>card(m)).join('')+cv.map(m=>card({...m,group:'VUL',count:0})).join('');const keep=$('#passenger').scrollLeft;$('#passenger').innerHTML=set+set.replace(/<div class="vehicle-action">/g,'<div class="vehicle-action loop-clone" aria-hidden="true">').replace(/<button /g,'<button tabindex="-1" ');$('#passenger').scrollLeft=keep;
 $('#passenger').closest('.vehicle-panel').querySelector('.muted').textContent=(vp.length+vul.length+cv.length)+' modèles';const rt=document.getElementById('ref-total');if(rt)rt.textContent=state.metadata.total.toLocaleString('fr-FR');icons();}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-cv]');if(!b)return;if(typeof openUpcoming==='function')openUpcoming(b.dataset.cv);else notify('Dongfeng '+b.dataset.cv+' : catalogue de pièces bientôt disponible.');});
 function scope(){if(state.review)return 'UNCLASSIFIED';return state.cross?'ALL':state.group;}
@@ -1303,9 +1315,20 @@ function renderCatalogueNavigation(){
  $('#unclassified-link').hidden=!catalogue||stage!=='entry';$('#unclassified-link').textContent='À vérifier · '+state.metadata.unclassified.toLocaleString('fr-FR')+' références sans modèle confirmé';
  for(const group of ['VP','VUL']){$('#'+group.toLowerCase()+'-count').textContent=state.metadata.groups.find(g=>g.name===group).count.toLocaleString('fr-FR');const b=document.querySelector('.catalogue-segments [data-group="'+group+'"]');b.setAttribute('aria-pressed',String(!state.cross&&state.group===group&&(!catalogue||stage!=='entry')));}
  $('#cross-catalogue').checked=state.cross;
- const priority=['SHINE 1.5','SHINE MAX','MAGE HEV','HUGE HEV','BOX EV'];const models=state.metadata.models.filter(m=>state.cross||m.group===state.group).sort((a,b)=>(priority.includes(a.name)?priority.indexOf(a.name):99)-(priority.includes(b.name)?priority.indexOf(b.name):99));
- if(catalogue&&stage==='models')$('#catalogue-model-list').innerHTML='<h2>Choisissez votre modèle '+state.group+'</h2><div class="catalogue-model-rows">'+models.map(m=>{const img=imageFor(m.name);return `<div class="model-action-row"><button class="catalogue-model-row" data-catalogue-model="${esc(m.name)}"><span class="model-thumb">${img?`<img src="${DF_IMG[img.replace(/\.(png|jpg)$/,'.webp')]}" alt="" loading="lazy">`:icon(state.group==='VP'?'car-front':'truck')}</span><strong>${esc(m.name)}</strong><span class="model-ref-count"><b>${m.stockCount.toLocaleString('fr-FR')}</b> références<small>${m.inStockCount.toLocaleString('fr-FR')} avec stock positif</small></span>${icon('chevron-right')}</button><button class="vidange-button" data-vidange="${esc(m.name)}" aria-label="Vidange ${esc(m.name)}">${icon('droplets')} VIDANGE</button></div>`;}).join('')+'</div>';
- $('#catalogue-model').innerHTML='<option value="">Tous les modèles '+(state.cross?'':state.group)+'</option>'+models.map(m=>`<option value="${esc(m.name)}" ${state.model===m.name?'selected':''}>${esc(m.name)} · ${state.stockOnly?m.stockCount:m.count}</option>`).join('');
+ const priority=['SHINE 1.5','SHINE MAX','MAGE HEV','HUGE HEV','BOX EV','KC','GX'];let models=state.metadata.models.filter(m=>state.cross||m.group===state.group);
+ if(!state.cross&&state.group==='VUL'){
+  const cvModels=['KC','GX'].map(name=>({
+   name,
+   group:'VUL',
+   count:typeof upcomingCount==='function'?upcomingCount(name):0,
+   stockCount:0,
+   inStockCount:0
+  }));
+  models=[...models,...cvModels.filter(cv=>!models.some(m=>m.name===cv.name))];
+ }
+ models=models.sort((a,b)=>(priority.includes(a.name)?priority.indexOf(a.name):99)-(priority.includes(b.name)?priority.indexOf(b.name):99));
+ if(catalogue&&stage==='models')$('#catalogue-model-list').innerHTML='<h2>Choisissez votre modèle '+state.group+'</h2><div class="catalogue-model-rows">'+models.map(m=>{const img=imageFor(m.name);const cv=['KC','GX'].includes(m.name);const stats=cvModelStats[m.name];return `<div class="model-action-row"><button class="catalogue-model-row" data-catalogue-model="${esc(m.name)}"><span class="model-thumb">${img?`<img src="${DF_IMG[img.replace(/\.(png|jpg)$/,'.webp')]}" alt="" loading="lazy">`:icon(state.group==='VP'?'car-front':'truck')}</span><strong>${esc(m.name)}</strong><span class="model-ref-count">${cv?`<b>${stats?stats.count.toLocaleString('fr-FR'):'…'}</b> références<small>${stats?stats.inStock.toLocaleString('fr-FR'):'…'} avec stock positif</small>`:`<b>${m.stockCount.toLocaleString('fr-FR')}</b> références<small>${m.inStockCount.toLocaleString('fr-FR')} avec stock positif</small>`}</span>${icon('chevron-right')}</button><button class="vidange-button" data-vidange="${esc(m.name)}" aria-label="Vidange ${esc(m.name)}">${icon('droplets')} VIDANGE</button></div>`;}).join('')+'</div>';
+ $('#catalogue-model').innerHTML='<option value="">Tous les modèles '+(state.cross?'':state.group)+'</option>'+models.map(m=>{const stats=cvModelStats[m.name];return `<option value="${esc(m.name)}" ${state.model===m.name?'selected':''}>${esc(m.name)} · ${['KC','GX'].includes(m.name)?(stats?stats.count+' références': 'Chargement…'):(state.stockOnly?m.stockCount:m.count)}</option>`;}).join('');
  if(catalogue)$('#page-subtitle').textContent=stage==='entry'?'Choisissez un catalogue pour explorer ses modèles.':stage==='models'?'Chaque modèle, ses références et sa disponibilité.':(state.review?'Références conservées, en attente de confirmation.':'Références de '+state.model+' présentes dans disponibilte.');
  $('#catalogue-context').hidden=catalogue&&stage!=='parts';
  $('#catalogue-context').textContent=state.review?'Application absente ou ambiguë : aucun modèle attribué automatiquement.':state.cross?'Les références sans application classée sont incluses.':state.group+' uniquement · Applications vérifiées dans Copy of applicabilite1.';
@@ -1348,7 +1371,7 @@ async function refreshSheet(){
 }
 function updateSourceDate(){const el=$('#sync-status');if(el){el.textContent='';el.hidden=true;}}
 async function detail(ref,recordHistory=true){state.detailRef=ref;$('#detail-content').innerHTML='<p role="status">Chargement de la fiche…</p>';if(!$('#detail').open)$('#detail').showModal();try{const p=await api('part?ref='+encodeURIComponent(ref));const stock=p.stocks.length?`<section class="stock-panel"><div class="stock-heading"><h3>Disponibilité</h3><div data-sync-slot>${syncPill()}</div></div><div class="table-scroll"><table><thead><tr><th>Dépôt</th><th>Quantité</th><th>Unité</th><th>Emplacement</th></tr></thead><tbody>${p.stocks.map(s=>`<tr><td>${esc(s.warehouse)}</td><td>${s.quantity===null?'Non renseigné':esc(s.quantity)}</td><td>${esc(s.unit)}</td><td>${esc(s.bin||'—')}</td></tr>`).join('')}</tbody></table></div></section>`:`<section class="stock-panel"><div data-sync-slot>${syncPill()}</div><p>Disponibilité non renseignée dans disponibilte.</p></section>`;$('#detail-content').innerHTML=`<div class="eyebrow">FICHE PIÈCE</div><h2>${esc(p.name)}</h2><p class="detail-ref">Référence <strong>${esc(p.ref)}</strong> <button data-copy="${esc(p.ref)}" aria-label="Copier la référence">${icon('copy')}</button></p>${p.related.length?`<div class="detail-subst"><span>${icon('repeat')} Remplacement</span>${p.related.map(r=>`<button type="button" class="glass-chip ref" data-subst="${esc(r)}" title="Ouvrir la fiche ${esc(r)}">${esc(r)}</button>`).join('')}</div>`:''}<h3>Applications vérifiées</h3><div class="glass-chips">${p.applications.length?p.applications.map(a=>{const known=state.metadata?.models?.some(m=>m.name===a);return known?`<button type="button" class="glass-chip" data-app-model="${esc(a)}" title="Voir les pièces ${esc(a)}">${icon(['CAPTAIN','BUS','U-VAN'].some(k=>a.startsWith(k))?'truck':'car-front')}${esc(a)}</button>`:`<span class="glass-chip muted">${esc(a)}</span>`}).join(''):'<span class="glass-chip muted">Application non renseignée</span>'}</div>${p.category?'<p>Classe : '+esc(p.category)+'</p>':''}${stock}${p.sourceApplications?.length?'<h3>Applications d’origine</h3><div class="glass-chips">'+p.sourceApplications.map(a=>'<span class="glass-chip muted">'+esc(a)+'</span>').join('')+'</div>':''}${p.names.length>1?'<h3>Autres désignations dans les sources</h3><p>'+p.names.map(esc).join(' · ')+'</p>':''}<details><summary>Sources</summary>${p.sources.map(s=>'<p>'+esc(s.sheet)+' · ligne '+s.row+'</p>').join('')}</details>`;$('#detail-content').querySelectorAll('[data-subst]').forEach(b=>b.onclick=()=>detail(b.dataset.subst));$('#detail-content').querySelectorAll('[data-app-model]').forEach(b=>b.onclick=()=>{const name=b.dataset.appModel,group=state.metadata.models.find(m=>m.name===name)?.group;$('#detail').close();document.querySelectorAll('dialog[open]').forEach(d=>d.close());state.page='Catalogue';state.review=false;state.cross=false;if(group)state.group=group;state.catalogueStage='parts';state.stockOnly=true;state.model=name;state.query='';state.category='';state.offset=0;$('#search').value='';renderModels();load();window.scrollTo({top:0});});icons();if(recordHistory&&state.session?.signedIn)try{await api('saved',{ref:p.ref,kind:'history'});}catch{notify('Fiche affichée. Historique non enregistré.');}}catch(e){$('#detail-content').textContent=e.message;}}
-document.addEventListener('click',async e=>{if(!e.target.closest('.search-wrap'))hideSuggestions();const b=e.target.closest('button');if(!b){if(!e.target.closest('.search-wrap'))hideSuggestions();return;}if(b.dataset.vidange){await showMaintenance(b.dataset.vidange);return;}if(b.hasAttribute('data-sync')){await refreshSheet();return;}if(b.hasAttribute('data-review')){state.review=true;state.page='Catalogue';state.catalogueStage='parts';state.stockOnly=false;state.cross=false;state.model='';state.query='';state.category='';state.offset=0;$('#search').value='';hideSuggestions();load();return;}if(b.hasAttribute('data-catalogue-home')){enterCatalogue();return;}if(b.dataset.catalogueModel){state.model=b.dataset.catalogueModel;state.catalogueStage='parts';state.stockOnly=true;state.query='';state.category='';state.offset=0;$('#search').value='';load();return;}if(b.dataset.group){chooseGroup(b.dataset.group);return;}if(b.dataset.page==='Catalogue'){enterCatalogue();return;}if(b.dataset.page){state.review=false;state.stockOnly=false;hideSuggestions();state.page=b.dataset.page;if(['Accueil','Recherche'].includes(state.page))state.cross=true;else if(state.page==='Catalogue')state.cross=false;state.offset=0;state.query='';state.model='';state.category='';$('#search').value='';load();}if(b.dataset.model&&b.classList.contains('vehicle')){const name=b.dataset.model,group=state.metadata.models.find(m=>m.name===name)?.group;clearTimeout(timer);hideSuggestions();state.page='Catalogue';state.review=false;state.cross=false;if(group)state.group=group;state.catalogueStage='parts';state.stockOnly=true;state.model=name;state.query='';state.category='';state.offset=0;$('#search').value='';renderModels();load();window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});return;}if(b.dataset.model){state.review=false;const group=state.metadata.models.find(m=>m.name===b.dataset.model)?.group;if(group){state.group=group;state.cross=false;}state.model=state.model===b.dataset.model?'':b.dataset.model;state.offset=0;state.query='';$('#search').value='';renderModels();load();}if(b.dataset.category){state.category=state.category===b.dataset.category?'':b.dataset.category;state.offset=0;load();}if(b.hasAttribute('data-clear'))reset();if(b.dataset.part)detail(b.dataset.part);if(b.dataset.query)searchNow(b.dataset.query);if(b.dataset.offset){state.offset=Number(b.dataset.offset);load();}if(b.dataset.fav){b.disabled=true;try{await api('saved',{ref:b.dataset.fav,kind:'favorite',remove:favorites().has(b.dataset.fav)});state.saved=(await api('saved')).entries;await load();}catch(err){notify(err.message);}finally{b.disabled=false;}}if(b.dataset.copy){try{await navigator.clipboard.writeText(b.dataset.copy);notify('Référence copiée.');}catch{notify('Copie indisponible. Sélectionnez la référence dans la fiche.');}}if(b.classList.contains('close'))b.closest('dialog').close();if(b.id==='retry')load();});
+document.addEventListener('click',async e=>{if(!e.target.closest('.search-wrap'))hideSuggestions();const b=e.target.closest('button');if(!b){if(!e.target.closest('.search-wrap'))hideSuggestions();return;}if(b.dataset.vidange){await showMaintenance(b.dataset.vidange);return;}if(b.hasAttribute('data-sync')){await refreshSheet();return;}if(b.hasAttribute('data-review')){state.review=true;state.page='Catalogue';state.catalogueStage='parts';state.stockOnly=false;state.cross=false;state.model='';state.query='';state.category='';state.offset=0;$('#search').value='';hideSuggestions();load();return;}if(b.hasAttribute('data-catalogue-home')){enterCatalogue();return;}if(b.dataset.catalogueModel){if(['KC','GX'].includes(b.dataset.catalogueModel)&&typeof openUpcoming==='function'){openUpcoming(b.dataset.catalogueModel);return;}state.model=b.dataset.catalogueModel;state.catalogueStage='parts';state.stockOnly=true;state.query='';state.category='';state.offset=0;$('#search').value='';load();return;}if(b.dataset.group){chooseGroup(b.dataset.group);return;}if(b.dataset.page==='Catalogue'){enterCatalogue();return;}if(b.dataset.page){state.review=false;state.stockOnly=false;hideSuggestions();state.page=b.dataset.page;if(['Accueil','Recherche'].includes(state.page))state.cross=true;else if(state.page==='Catalogue')state.cross=false;state.offset=0;state.query='';state.model='';state.category='';$('#search').value='';load();}if(b.dataset.model&&b.classList.contains('vehicle')){const name=b.dataset.model,group=state.metadata.models.find(m=>m.name===name)?.group;clearTimeout(timer);hideSuggestions();state.page='Catalogue';state.review=false;state.cross=false;if(group)state.group=group;state.catalogueStage='parts';state.stockOnly=true;state.model=name;state.query='';state.category='';state.offset=0;$('#search').value='';renderModels();load();window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});return;}if(b.dataset.model){state.review=false;const group=state.metadata.models.find(m=>m.name===b.dataset.model)?.group;if(group){state.group=group;state.cross=false;}state.model=state.model===b.dataset.model?'':b.dataset.model;state.offset=0;state.query='';$('#search').value='';renderModels();load();}if(b.dataset.category){state.category=state.category===b.dataset.category?'':b.dataset.category;state.offset=0;load();}if(b.hasAttribute('data-clear'))reset();if(b.dataset.part)detail(b.dataset.part);if(b.dataset.query)searchNow(b.dataset.query);if(b.dataset.offset){state.offset=Number(b.dataset.offset);load();}if(b.dataset.fav){b.disabled=true;try{await api('saved',{ref:b.dataset.fav,kind:'favorite',remove:favorites().has(b.dataset.fav)});state.saved=(await api('saved')).entries;await load();}catch(err){notify(err.message);}finally{b.disabled=false;}}if(b.dataset.copy){try{await navigator.clipboard.writeText(b.dataset.copy);notify('Référence copiée.');}catch{notify('Copie indisponible. Sélectionnez la référence dans la fiche.');}}if(b.classList.contains('close'))b.closest('dialog').close();if(b.id==='retry')load();});
 function reset(){if(state.page==='Catalogue'){if(state.catalogueStage==='models')enterCatalogue();else chooseGroup(state.group);return;}if(!['Catalogue','Recherche'].includes(state.page))state.page='Accueil';if(state.page==='Accueil'){state.cross=true;state.review=false;state.stockOnly=false;}state.query='';state.model='';state.category='';state.offset=0;$('#search').value='';renderModels();load();}
 $('#reset').onclick=reset;$('.brand').onclick=e=>{e.preventDefault();state.page='Accueil';state.stockOnly=false;reset();};$('#scan').onclick=()=>$('#search').focus();$('#docs').onclick=enterCatalogue;$('#theme-toggle').onclick=()=>applyTheme(document.documentElement.dataset.theme==='light'?'dark':'light');
 $('#search').setAttribute('aria-controls','suggestions');$('#search').setAttribute('autocomplete','off');$('#search').oninput=e=>{clearTimeout(timer);controller?.abort();requestId++;prepareGeneralSearch(e.target.value);hideSuggestions();timer=setTimeout(load,220);};$('#search').onfocus=suggestions;$('#search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();searchNow(e.target.value);}if(e.key==='Escape')hideSuggestions();if(e.key==='ArrowDown'){e.preventDefault();$('#suggestions button')?.focus();}};document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#search').focus();}else if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus();}});
@@ -1433,6 +1456,78 @@ if(location.hash==='#po'&&typeof state!=='undefined'&&typeof navigation==='funct
 for(const [g,imgs] of Object.entries(sets)){const b=document.querySelector('.catalogue-segments [data-group="'+g+'"]');if(!b||b.querySelector('.segment-photos'))continue;const ph=document.createElement('span');ph.className='segment-photos'+(g==='VUL'?' segment-fleet':'');ph.setAttribute('aria-hidden','true');ph.innerHTML=imgs.map((f,i)=>`<img class="p${i}" src="${DF_IMG[f.replace(/\.(png|jpg)$/,'.webp')]}" alt="" decoding="async">`).join('');b.prepend(ph);}})();
 
 </script>
+<script>/* js/vehicle-preview.js — apercu visuel pour tous les modeles */
+(function(){
+  const style=document.createElement('style');
+  style.textContent=`
+  .vehicle-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(240px,.85fr);align-items:center;gap:20px;margin:0 0 18px;padding:22px 26px;border-radius:18px;border:1px solid var(--glass-border,rgba(255,255,255,.12));background:linear-gradient(135deg,rgba(255,90,60,.16),rgba(255,90,60,.02) 45%,transparent),var(--surface-secondary,#171110)}
+  .vehicle-hero::before{content:attr(data-model);position:absolute;right:-1%;top:-20%;z-index:-1;font:700 clamp(90px,18vw,240px)/1 'Barlow Condensed',sans-serif;letter-spacing:-.04em;color:var(--ink,#fff);opacity:.055;pointer-events:none;white-space:nowrap}
+  .vehicle-hero::after{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(115deg,transparent 0 46px,rgba(255,255,255,.025) 46px 47px);pointer-events:none}
+  .vehicle-hero-text .eyebrow{display:block;margin-bottom:6px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent,#ff5a3c)}
+  .vehicle-hero-text h3{margin:0 0 6px;font:600 clamp(34px,5vw,56px)/1 'Barlow Condensed',sans-serif;letter-spacing:.02em}
+  .vehicle-hero-text p{margin:0 0 16px;max-width:42ch;color:var(--ink-dim)}
+  .vehicle-hero-stats{display:flex;flex-wrap:wrap;gap:10px}
+  .vehicle-hero-stat{min-width:112px;padding:10px 14px;border-radius:12px;border:1px solid var(--glass-border,rgba(255,255,255,.12));background:rgba(255,255,255,.04);backdrop-filter:blur(6px)}
+  .vehicle-hero-stat b{display:block;font:600 30px/1.05 'Barlow Condensed',sans-serif;color:var(--accent,#ff5a3c);font-variant-numeric:tabular-nums}
+  .vehicle-hero-stat small{display:block;margin-top:2px;font-size:12px;color:var(--ink-dim)}
+  .vehicle-hero-stage{position:relative;perspective:900px;display:grid;place-items:center;min-height:190px}
+  .vehicle-hero-stage::before{content:"";position:absolute;width:86%;aspect-ratio:1.5;border-radius:50%;background:radial-gradient(closest-side,rgba(255,90,60,.5),rgba(255,90,60,.12) 55%,transparent 78%);filter:blur(10px);animation:vehicle-pulse 4.5s ease-in-out infinite}
+  .vehicle-hero-stage::after{content:"";position:absolute;left:10%;right:10%;bottom:6%;height:16px;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.6),transparent);filter:blur(3px)}
+  .vehicle-hero-cutout{position:relative;width:min(100%,430px);max-height:260px;object-fit:contain;transform-style:preserve-3d;transition:transform .15s ease-out,filter .35s;filter:drop-shadow(0 18px 18px rgba(0,0,0,.5));animation:vehicle-drive-in .9s cubic-bezier(.2,.8,.2,1) both;user-select:none;-webkit-user-drag:none}
+  @keyframes vehicle-drive-in{from{opacity:0;transform:translateX(70px) scale(.92)}to{opacity:1;transform:none}}
+  @keyframes vehicle-pulse{0%,100%{opacity:.7;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}
+  @media(max-width:760px){.vehicle-hero{grid-template-columns:1fr;padding:18px}.vehicle-hero-stage{order:-1;min-height:150px}.vehicle-hero-cutout{max-height:190px}}
+  @media(prefers-reduced-motion:reduce){.vehicle-hero-cutout,.vehicle-hero-stage::before{animation:none}.vehicle-hero-cutout{transition:none}}
+  `;
+  document.head.appendChild(style);
+
+  function fmt(value){return Number(value||0).toLocaleString('fr-FR');}
+  function heroHTML(model){
+    let meta=state.metadata?.models?.find(m=>m.name===model);
+    if(!meta&&['KC','GX'].includes(model)){
+      meta={name:model,group:'VUL',count:0,stockCount:0,inStockCount:0,cvAvailable:true};
+    }
+    if(!meta)return '';
+    const img=imageFor(model);
+    const src=img?(DF_IMG[img.replace(/\.(png|jpg)$/,'.webp')]||''):'';
+    const group=meta.group==='VP'?'Véhicule particulier':'Utilitaire, bus ou véhicule lourd';
+    return `<section class="vehicle-hero" id="vehicle-hero" data-model="${esc(model)}" aria-label="Dongfeng ${esc(model)}">
+      <div class="vehicle-hero-text">
+        <span class="eyebrow">Dongfeng · ${esc(group)}</span>
+        <h3>${esc(model)}</h3>
+        <p>Explorez les pièces disponibles et consultez la fiche complète du modèle.</p>
+        <div class="vehicle-hero-stats">
+          ${meta.cvAvailable
+            ?'<div class="vehicle-hero-stat"><b>Catalogue actif</b><small>pièces et stock consultables</small></div>'
+            :`<div class="vehicle-hero-stat"><b>${fmt(meta.count)}</b><small>références</small></div><div class="vehicle-hero-stat"><b>${fmt(meta.stockCount)}</b><small>références en stock</small></div><div class="vehicle-hero-stat"><b>${fmt(meta.inStockCount)}</b><small>avec quantité positive</small></div>`}
+        </div>
+      </div>
+      <div class="vehicle-hero-stage" id="vehicle-hero-stage">${src?`<img class="vehicle-hero-cutout" id="vehicle-hero-cutout" src="${src}" alt="Dongfeng ${esc(model)}" draggable="false">`:'<span>'+icon('truck')+'</span>'}</div>
+    </section>`;
+  }
+  function mount(){
+    document.getElementById('vehicle-hero')?.remove();
+    if(!state.model||state.upcoming||state.review)return;
+    const parts=document.getElementById('parts');if(!parts)return;
+    const html=heroHTML(state.model);if(!html)return;
+    parts.insertAdjacentHTML('beforebegin',html);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const stage=document.getElementById('vehicle-hero-stage');
+    const truck=document.getElementById('vehicle-hero-cutout');
+    if(!stage||!truck)return;
+    stage.addEventListener('pointermove',e=>{
+      const r=stage.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+      truck.style.animation='none';truck.style.transform=`rotateY(${x*16}deg) rotateX(${-y*9}deg) translateZ(12px)`;
+    });
+    stage.addEventListener('pointerleave',()=>{truck.style.transform='';});
+  }
+  window.__dfMountVehiclePreview=mount;
+  if(typeof load==='function'){
+    const baseLoad=load;
+    load=async function(){const result=await baseLoad.apply(this,arguments);try{mount();}catch(e){console.warn('vehicle-preview',e);}return result;};
+  }
+})();
+</script>
 <script>/* js/parts-filter.js */
 /* parts-filter.js — recherche dans la liste affichée : désignation, ou fin de référence (2-3 caractères) */
 (function(){const input=document.getElementById('parts-filter');if(!input)return;let t;
@@ -1476,8 +1571,10 @@ function renderUpcoming(){
 }
 function openUpcoming(model){
   if(!['KC','GX'].includes(model))return;
-  if(!['Accueil','Véhicules'].includes(state.page))state.page='Accueil';
-  state.model='';state.category='';state.offset=0;state.upcoming=model;state.upcomingQuery=state.query||'';state.partFilter='';const inp=$('#parts-filter');if(inp)inp.value='';
+  state.page='Catalogue';state.review=false;state.group='VUL';state.cross=false;state.catalogueStage='parts';state.stockOnly=true;
+  state.model=model;state.query='';state.category='';state.offset=0;state.upcoming=null;state.partFilter='';$('#search').value='';
+  const inp=$('#parts-filter');if(inp)inp.value='';
+  document.getElementById('kc-hero')?.remove();document.getElementById('gx-hero')?.remove();
   load();
   requestAnimationFrame(()=>document.querySelector('.results')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}));
 }
@@ -1485,9 +1582,44 @@ function closeUpcoming(){state.upcoming=null;state.partFilter='';const inp=$('#p
 // la liste « à venir » remplace la liste de pièces tant qu'on reste sur l'accueil / véhicules
 (function(){
   const baseLoad=load;
+  let liveCvSyncAttempted=false;
+  async function loadLiveCv(){
+    navigation();controller?.abort();controller=new AbortController();const id=++requestId;
+    $('#parts').setAttribute('aria-busy','true');$('#parts').innerHTML='<div class="empty" role="status">Chargement du catalogue synchronisé…</div>';
+    $('#count').textContent='';$('#pagination').innerHTML='';$('#closest-results').hidden=true;$('#interpreted').textContent='';
+    try{
+      const model=state.model;let catalogue=await window.__dfCatalogue();if(id!==requestId)return;
+      let matching=catalogue.records.filter(p=>(p.applications||[]).includes(model));
+      if(!matching.length&&state.syncBusy){
+        const deadline=Date.now()+30000;
+        while(state.syncBusy&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+        if(id!==requestId)return;
+        catalogue=await window.__dfCatalogue();matching=catalogue.records.filter(p=>(p.applications||[]).includes(model));
+      }
+      if(!matching.length&&!liveCvSyncAttempted&&!state.syncBusy&&typeof dfLiveSync==='function'){
+        liveCvSyncAttempted=true;await dfLiveSync(false);if(id!==requestId)return;
+        catalogue=await window.__dfCatalogue();matching=catalogue.records.filter(p=>(p.applications||[]).includes(model));
+      }
+      const positive=matching.filter(p=>partStockTotal(p)>0).sort((a,b)=>partConso12m(b.ref)-partConso12m(a.ref)||String(a.ref).localeCompare(String(b.ref)));
+      const filter=(state.partFilter||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+      const visible=positive.filter(p=>!filter||String(p.ref+' '+p.name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().includes(filter));
+      const offset=Math.max(0,state.offset||0),page=visible.slice(offset,offset+30);
+      state.results=page.map(part=>({part,score:null}));
+      $('#results-title').textContent='Pièces en stock pour '+model;
+      $('#count').textContent=visible.length.toLocaleString('fr-FR')+' références en stock';
+      $('#parts').innerHTML=page.length?rows(state.results):'<div class="empty">'+(filter?'Aucune pièce en stock ne correspond à ce filtre.':'Aucune référence avec stock positif pour ce modèle.')+'</div>';
+      $('#pagination').innerHTML=(offset?'<button data-offset="'+Math.max(0,offset-30)+'">Précédent</button>':'')+(offset+30<visible.length?'<button data-offset="'+(offset+30)+'">Suivant</button>':'');
+      window.__dfMountVehiclePreview?.();
+      const hero=document.getElementById('vehicle-hero');
+      const stats=hero?.querySelector('.vehicle-hero-stats');
+      if(stats)stats.innerHTML=`<div class="vehicle-hero-stat"><b>${matching.length.toLocaleString('fr-FR')}</b><small>références catalogue</small></div><div class="vehicle-hero-stat"><b>${positive.length.toLocaleString('fr-FR')}</b><small>avec stock positif</small></div>`;
+      $('#parts').removeAttribute('aria-busy');icons();
+    }catch(error){if(id===requestId)errorState(error);}
+  }
   load=async function(){
     if(state.upcoming&&(!['Accueil','Véhicules'].includes(state.page)||(state.query||'')!==state.upcomingQuery||state.model))closeUpcoming();
     if(state.upcoming){navigation();renderUpcoming();return;}
+    if(['KC','GX'].includes(state.model)&&state.page==='Catalogue'&&state.catalogueStage==='parts'){await loadLiveCv();return;}
     return baseLoad.apply(this,arguments);
   };
   // tout autre choix (modèle, page, catalogue, filtre…) quitte la liste « à venir »
@@ -1587,7 +1719,7 @@ const groupOf=m=>['SHINE 1.5','SHINE MAX','MAGE HEV','HUGE HEV','BOX','BOX EV'].
 /* ================= Classement ================= */
 async function rankFor(spot,model,query=''){
   const T=EPC_TYPES[spot.type];if(!T)return {exact:[],alt:[]};
-  const recs=UPCOMING_MODELS.includes(model)?upcomingRecords():await catalogueRecords();
+  const recs=await catalogueRecords();
   const sec=SECONDARY[spot.type]||[];
   const wantFr=spot.side==='av'||spot.side==='ar'?spot.side:(IMPLIED_FR[spot.type]??null);
   const wantLr=spot.side==='g'||spot.side==='d'?spot.side:null;
@@ -1886,7 +2018,7 @@ ${others.length?`<div class="epc-others"><h4>Même pièce sur d’autres planche
 <dt>Prix</dt><dd class="epc-muted">Non renseigné dans les données</dd>
 ${p.related.length?`<dt>Remplacement</dt><dd>${p.related.map(x=>`<button type="button" class="epc-link" data-part-ref="${esc(x)}">${esc(x)}</button>`).join(' ')}</dd>`:''}
 </dl>${p.upcoming?'':`<button type="button" class="epc-primary" data-part-ref="${esc(p.ref)}">${icon('file-text')} Fiche pièce complète</button>`}`;
-    }else best.innerHTML=`<p class="epc-empty">Aucune référence « ${esc(s.name)} » trouvée pour DONGFENG ${esc(b.model)} dans ${UPCOMING_MODELS.includes(b.model)?'les pièces à venir':'APPLICABILITE V2'}.${r.alt.length?' Des pièces d’autres modèles sont proposées ci-dessous, à vérifier.':''}</p>`;
+    }else best.innerHTML=`<p class="epc-empty">Aucune référence « ${esc(s.name)} » trouvée pour DONGFENG ${esc(b.model)} dans APPLICABILITE V2.${r.alt.length?' Des pièces d’autres modèles sont proposées ci-dessous, à vérifier.':''}</p>`;
     this.bindActions(best);icons();this.renderList(s,r,query);
   }
   renderList(s,r,query){
@@ -3212,7 +3344,7 @@ sync();attach();
   let on=true;try{const v=localStorage.getItem(KEY);if(v!==null)on=v==='1';}catch(e){}
   let cache=null,token=0;
   const conso=r=>(typeof partConso12m==='function'?partConso12m(r.part.ref):0)||0;
-  const eligible=()=>!['PO','Chat','Favoris','Historique'].includes(state.page)&&!(state.page==='Catalogue'&&state.catalogueStage!=='parts');
+  const eligible=()=>!['PO','Chat','Favoris','Historique'].includes(state.page)&&!(state.page==='Catalogue'&&state.catalogueStage!=='parts')&&!(state.page==='Catalogue'&&state.catalogueStage==='parts'&&['KC','GX'].includes(state.model));
   const keyOf=()=>[scope(),state.model,state.category,state.query,state.page,state.stockOnly,state.partFilter||'',state.metadata&&state.metadata.version||''].join('|');
   const paramsFor=off=>new URLSearchParams({scope:scope(),stock:state.stockOnly?'present':'',q:state.query,model:state.model,category:state.category,offset:String(off),f:state.partFilter||''});
 
