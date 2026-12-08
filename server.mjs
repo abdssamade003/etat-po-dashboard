@@ -97,6 +97,12 @@ export function createApp(env=process.env,fetcher=fetch){
     try{
       const path=new URL(req.url,'http://internal').pathname;
       if(path==='/health'&&req.method==='GET')return send(200,{ok:true});
+      if(path==='/js/ocr-reference.js'){
+        if(!['GET','HEAD'].includes(req.method))return send(405,{error:'method_not_allowed'});
+        const script=await readFile(new URL('./public/js/ocr-reference.js',import.meta.url));
+        res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
+        return res.end(req.method==='HEAD'?undefined:script);
+      }
       if(path.startsWith('/api/')){
         if(origin&&!origins.has(origin))return send(403,{error:'origin_denied'});
         if(origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}

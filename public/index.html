@@ -1349,14 +1349,14 @@ async function showMaintenance(model){state.maintenanceModel=model;const request
 function stockSummary(p){const units=new Map();let missing=false;for(const s of p.stocks){if(s.quantity===null){missing=true;continue;}const unit=s.unit||'unité non renseignée';units.set(unit,(units.get(unit)||0)+s.quantity);}return 'Stock : '+([...units].map(([u,q])=>formatStockQuantity(q)+' '+esc(u)).join(' · ')||'non renseigné')+(missing&&units.size?' · quantités incomplètes':'');}
 function rows(results){const saved=favorites();return results.map(r=>{const p=r.part;return `<div class="part-row has-kpi"><button class="part-symbol ref-copy" data-copy="${esc(p.ref)}" aria-label="Copier la référence ${esc(p.ref)}">${icon('copy')}</button><button class="part-title" data-part="${esc(p.ref)}"><strong class="result-ref">${esc(p.ref)}</strong>${esc(p.name)}<small>${esc(p.applications.join(' · ')||'Application non renseignée')}</small>${state.stockOnly?`<small class="result-stock">${stockSummary(p)}</small>`:''}</button>${typeof partKpiHTML==='function'?partKpiHTML(p,r.score):`<span class="part-category">${r.score==null?'':`Score ${(r.score*100).toFixed(0)} %`}</span>`}<button class="fav ${saved.has(p.ref)?'saved':''}" data-fav="${esc(p.ref)}" aria-label="${saved.has(p.ref)?'Retirer des':'Ajouter aux'} favoris : ${esc(p.name)}" aria-pressed="${saved.has(p.ref)}">${icon('heart')}</button></div>`}).join('');}
 function errorState(e){$('#parts').innerHTML=`<div class="empty">${esc(e.message)} <button id="retry">Réessayer</button></div>`;$('#count').textContent='';$('#parts').removeAttribute('aria-busy');}
-async function load(){navigation();if(['PO','Chat'].includes(state.page)){controller?.abort();return;}controller?.abort();controller=new AbortController();const id=++requestId;if(state.page==='Catalogue'&&state.catalogueStage!=='parts'){state.results=[];return;}$('#parts').setAttribute('aria-busy','true');$('#parts').innerHTML='<div class="empty" role="status">Recherche en cours…</div>';$('#count').textContent='';$('#pagination').innerHTML='';$('#closest-results').hidden=true;try{
+async function load(){navigation();if(['PO','Chat'].includes(state.page)){controller?.abort();return;}controller?.abort();controller=new AbortController();const id=++requestId;if(state.page==='Catalogue'&&state.catalogueStage!=='parts'){state.results=[];return;}$('#parts').setAttribute('aria-busy','true');$('#parts').innerHTML='<div class="empty" role="status">Recherche en cours…</div>';$('#count').textContent='';$('#pagination').innerHTML='';$('#closest-results').hidden=true;let responseData=null;try{
  if(['Favoris','Historique'].includes(state.page)){$('#parts-search-box').hidden=true;const data=await api('saved',null,controller.signal);if(id!==requestId)return;state.saved=data.entries;const kind=state.page==='Favoris'?'favorite':'history',items=state.saved.filter(x=>x.kind===kind&&x.part).map(x=>({part:x.part}));$('#parts').innerHTML=items.length?rows(items):'<div class="empty">Aucune pièce enregistrée.</div>';$('#count').textContent=items.length+' références';$('#results-title').textContent=state.page;}
- else{const fk=[scope(),state.model,state.category,state.query,state.page,state.stockOnly].join('|');if(state.filterKey!==fk){state.filterKey=fk;state.partFilter='';$('#parts-filter').value='';}$('#parts-search-box').hidden=false;const params=new URLSearchParams({scope:scope(),stock:state.stockOnly?'present':'',q:state.query,model:state.model,category:state.category,offset:String(state.offset),f:state.partFilter||''});const data=await api('search?'+params,null,controller.signal);if(id!==requestId)return;state.results=data.results;$('#parts').innerHTML=data.results.length?rows(data.results):state.partFilter?`<div class="empty">Aucune pièce ne correspond à « ${esc(state.partFilter)} ». Essayez la fin de la référence (2 ou 3 caractères) ou un mot de la désignation.</div>`:'<div class="empty">Aucune référence ne correspond à votre recherche. Vérifiez la désignation ou le modèle.</div>';$('#results-title').textContent=state.model?'Pièces pour '+state.model:state.review?'Références à vérifier':state.cross?'Recherche générale · VP & VUL':'Catalogue '+state.group;$('#count').textContent=data.total.toLocaleString('fr-FR')+' références';$('#interpreted').textContent=state.query?'Recherche interprétée : '+(data.signals.interpreted||state.query):'';$('#pagination').innerHTML=(state.offset?'<button data-offset="'+Math.max(0,state.offset-30)+'">Précédent</button>':'')+(state.offset+30<data.total?'<button data-offset="'+(state.offset+30)+'">Suivant</button>':'');if(data.closest){$('#closest-results').innerHTML='<strong>Aucun résultat exact. Vouliez-vous dire :</strong>'+data.results.slice(0,3).map(r=>`<button data-query="${esc(r.part.ref)}">${esc(r.part.name)} · ${esc(r.part.ref)}</button>`).join('');$('#closest-results').hidden=false;}if(document.activeElement===$('#search'))suggestions();}
- $('#parts').removeAttribute('aria-busy');icons();}catch(e){if(e.name!=='AbortError'&&id===requestId)errorState(e);}}
+ else{const fk=[scope(),state.model,state.category,state.query,state.page,state.stockOnly].join('|');if(state.filterKey!==fk){state.filterKey=fk;state.partFilter='';$('#parts-filter').value='';}$('#parts-search-box').hidden=false;const params=new URLSearchParams({scope:scope(),stock:state.stockOnly?'present':'',q:state.query,model:state.model,category:state.category,offset:String(state.offset),f:state.partFilter||''});const data=await api('search?'+params,null,controller.signal);if(id!==requestId)return;responseData=data;state.results=data.results;$('#parts').innerHTML=data.results.length?rows(data.results):state.partFilter?`<div class="empty">Aucune pièce ne correspond à « ${esc(state.partFilter)} ». Essayez la fin de la référence (2 ou 3 caractères) ou un mot de la désignation.</div>`:'<div class="empty">Aucune référence ne correspond à votre recherche. Vérifiez la désignation ou le modèle.</div>';$('#results-title').textContent=state.model?'Pièces pour '+state.model:state.review?'Références à vérifier':state.cross?'Recherche générale · VP & VUL':'Catalogue '+state.group;$('#count').textContent=data.total.toLocaleString('fr-FR')+' références';$('#interpreted').textContent=state.query?'Recherche interprétée : '+(data.signals.interpreted||state.query):'';$('#pagination').innerHTML=(state.offset?'<button data-offset="'+Math.max(0,state.offset-30)+'">Précédent</button>':'')+(state.offset+30<data.total?'<button data-offset="'+(state.offset+30)+'">Suivant</button>':'');if(data.closest){$('#closest-results').innerHTML='<strong>Aucun résultat exact. Vouliez-vous dire :</strong>'+data.results.slice(0,3).map(r=>`<button data-query="${esc(r.part.ref)}">${esc(r.part.name)} · ${esc(r.part.ref)}</button>`).join('');$('#closest-results').hidden=false;}if(document.activeElement===$('#search'))suggestions();}
+ $('#parts').removeAttribute('aria-busy');icons();return responseData;}catch(e){if(e.name!=='AbortError'&&id===requestId)errorState(e);return null;}}
 function suggestions(){const q=$('#search').value.trim();const items=q?state.results.slice(0,5).map(r=>({label:r.part.name,value:r.part.ref})):state.saved.filter(x=>x.kind==='query').slice(0,6).map(x=>({label:x.ref,value:x.ref}));$('#suggestions').innerHTML='<div class="suggestions-head">'+(q?'Suggestions':'Recherches récentes')+'</div>'+items.map(x=>`<button class="suggestion" data-query="${esc(x.value)}">${icon(q?'search':'history')} ${esc(x.label)}</button>`).join('');$('#suggestions').hidden=!items.length;$('#search').setAttribute('aria-expanded',String(!!items.length));icons();}
 function hideSuggestions(){$('#suggestions').hidden=true;$('#search').setAttribute('aria-expanded','false');}
 function prepareGeneralSearch(q){state.page='Recherche';state.review=false;state.cross=true;state.stockOnly=false;state.model='';state.category='';state.query=q;state.offset=0;}
-async function searchNow(q){clearTimeout(timer);prepareGeneralSearch(q.trim());$('#search').value=state.query;hideSuggestions();await load();if(state.session?.signedIn&&state.query)try{await api('saved',{ref:state.query,kind:'query'});state.saved=[{ref:state.query,kind:'query'},...state.saved.filter(x=>x.kind!=='query'||x.ref!==state.query)];}catch{notify('Recherche effectuée. Historique non enregistré.');}}
+async function searchNow(q){clearTimeout(timer);prepareGeneralSearch(q.trim());$('#search').value=state.query;hideSuggestions();const response=await load();if(state.session?.signedIn&&state.query)try{await api('saved',{ref:state.query,kind:'query'});state.saved=[{ref:state.query,kind:'query'},...state.saved.filter(x=>x.kind!=='query'||x.ref!==state.query)];}catch{notify('Recherche effectuée. Historique non enregistré.');}return response;}
 function syncPill(){
  const sync=state.metadata?.sync||{},busy=state.syncBusy;
  const mode=busy?'busy':state.syncFailed?'error':sync.state||'unconfigured';
@@ -1530,6 +1530,7 @@ for(const [id,label] of [['passenger','VP, VUL et CV'],['utility','Utilitaires e
 icons();
 
 </script>
+<script src="/js/ocr-reference.js"></script>
 <script>
 (()=>{
  const dialog=document.getElementById('image-dialog');
@@ -1539,6 +1540,11 @@ icons();
  const textInput=document.getElementById('ocr-text');
  const searchButton=document.getElementById('ocr-search');
  const preview=document.getElementById('image-preview');
+ const candidatePanel=document.createElement('div');
+ candidatePanel.className='ai-note';
+ candidatePanel.hidden=true;
+ candidatePanel.setAttribute('aria-label','Lectures OCR de la référence');
+ status.after(candidatePanel);
  const retryButton=document.createElement('button');
  retryButton.type='button';retryButton.id='ocr-retry';retryButton.className='subtle';retryButton.textContent='Réessayer la lecture';retryButton.hidden=true;
  document.querySelector('#image-dialog .ocr-actions').prepend(retryButton);
@@ -1551,9 +1557,9 @@ icons();
  const switchCameraButton=document.getElementById('ocr-camera-switch');
  const captureButton=document.getElementById('ocr-capture');
  const closeCameraButton=document.getElementById('ocr-camera-close');
- let cameraStream=null,cameraDevices=[],cameraRequest=0,previewUrl=null,lastImage=null,workerPromise=null,ocrBusy=false,searchBusy=false;
+ let cameraStream=null,cameraDevices=[],cameraRequest=0,previewUrl=null,lastImage=null,workerPromise=null,ocrBusy=false,searchBusy=false,ocrReadings=[];
  switchCameraButton.hidden=true;
- document.getElementById('image-search').onclick=()=>{status.textContent='Importez une photo ou ouvrez la caméra pour commencer.';dialog.showModal();};
+ document.getElementById('image-search').onclick=()=>{status.textContent='Importez une photo ou ouvrez la caméra pour commencer.';candidatePanel.hidden=true;candidatePanel.replaceChildren();ocrReadings=[];delete status.dataset.confidence;dialog.showModal();};
 
  function stopCamera(){
   cameraRequest++;
@@ -1647,6 +1653,64 @@ icons();
    return canvas;
   }finally{decoded.close();}
  }
+ function rotateCanvas(source,degrees){
+  const rotated=document.createElement('canvas'),quarterTurn=degrees===90||degrees===270;
+  rotated.width=quarterTurn?source.height:source.width;
+  rotated.height=quarterTurn?source.width:source.height;
+  const context=rotated.getContext('2d');
+  context.translate(rotated.width/2,rotated.height/2);
+  context.rotate(degrees*Math.PI/180);
+  context.drawImage(source,-source.width/2,-source.height/2);
+  return rotated;
+ }
+ function cropReference(canvas,box){
+  const width=canvas.width,height=canvas.height;
+  const padX=Math.max(6,Math.round((box.x1-box.x0)*.08)),padY=Math.max(5,Math.round((box.y1-box.y0)*.35));
+  const x0=Math.max(0,Math.floor(box.x0-padX)),y0=Math.max(0,Math.floor(box.y0-padY));
+  const x1=Math.min(width,Math.ceil(box.x1+padX)),y1=Math.min(height,Math.ceil(box.y1+padY));
+  const cropWidth=Math.max(1,x1-x0),cropHeight=Math.max(1,y1-y0);
+  const scale=Math.min(3,2400/Math.max(cropWidth,cropHeight));
+  const crop=document.createElement('canvas');
+  crop.width=Math.max(1,Math.round(cropWidth*scale));crop.height=Math.max(1,Math.round(cropHeight*scale));
+  crop.getContext('2d').drawImage(canvas,x0,y0,cropWidth,cropHeight,0,0,crop.width,crop.height);
+  return crop;
+ }
+ function candidateFromCrop(worker,canvas,box){
+  return (async()=>{
+   const crop=cropReference(canvas,box);
+   await worker.setParameters({tessedit_pageseg_mode:'8'});
+   try{return DFOcrReference.readCroppedReferences((await worker.recognize(crop)).data);}
+   finally{await worker.setParameters({tessedit_pageseg_mode:'11'});}
+  })();
+ }
+ function renderCandidateReadings(readings,field){
+  candidatePanel.replaceChildren();
+  const unique=new Map();
+  for(const reading of readings){
+   const key=reading.reference.trim().toUpperCase();
+   if(!unique.has(key)||unique.get(key).confidence<reading.confidence)unique.set(key,reading);
+  }
+  const options=[...unique.values()];
+  if(!options.length){candidatePanel.hidden=true;return;}
+  candidatePanel.hidden=false;
+  const heading=document.createElement('strong');
+  heading.textContent='Champ source : '+field;
+  candidatePanel.append(heading);
+  for(const option of options){
+   const item=document.createElement('div');
+   item.className='ocr-candidate';
+   if(options.length>1){
+    const button=document.createElement('button');
+    button.type='button';button.className='subtle';
+    button.textContent=option.reference+' — '+option.source+' · score Tesseract '+Math.round(option.confidence);
+    button.onclick=()=>{textInput.value=option.reference;status.textContent='Lecture incertaine, veuillez vérifier. Champ source : '+field+'.';};
+    item.append(button);
+   }else{
+    item.textContent=option.reference+' — '+option.source+' · score Tesseract '+Math.round(option.confidence);
+   }
+   candidatePanel.append(item);
+  }
+ }
  async function getOcrWorker(){
   if(!window.Tesseract)throw Error('Le moteur OCR n’est pas chargé. Rechargez la page puis réessayez.');
   if(!workerPromise){
@@ -1659,83 +1723,71 @@ icons();
   }
   return workerPromise;
  }
- function referenceByField(data){
-  const fields=[
-   {priority:0,pattern:/备件号\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:1,pattern:/\bParts\s*No\b\s*\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:2,pattern:/\bPart\s*No\b\s*\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:3,pattern:/\bP\s*\/\s*N\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:4,pattern:/\bPart\s*Number\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:5,pattern:/\bRef\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i}
-  ];
-  const lines=Array.isArray(data.lines)&&data.lines.length?data.lines.map(line=>({text:String(line.text||''),confidence:Number(line.confidence)||Number(data.confidence)||0,words:line.words||[]})):String(data.text||'').split(/\r?\n/).map(text=>({text,confidence:Number(data.confidence)||0,words:data.words||[]}));
-  const rows=[];
-  for(const word of data.words||[]){
-   const box=word.bbox;
-   if(!box||![box.x0,box.y0,box.x1,box.y1].every(Number.isFinite))continue;
-   const height=box.y1-box.y0,center=(box.y0+box.y1)/2;
-   let row=rows.find(item=>Math.abs(item.center-center)<=Math.max(10,Math.min(item.height,height)*.85));
-   if(!row){row={center,height,words:[]};rows.push(row);}
-   const count=row.words.length;row.words.push(word);row.center=(row.center*count+center)/(count+1);row.height=Math.max(row.height,height);
-  }
-  for(const row of rows){
-   row.words.sort((a,b)=>a.bbox.x0-b.bbox.x0);
-   lines.push({text:row.words.map(word=>word.text).join(' '),confidence:Number(data.confidence)||0,words:row.words});
-  }
-  const candidates=[];
-  for(const field of fields){
-   for(const line of lines){
-    const match=line.text.match(field.pattern);
-    if(!match||!/[0-9]/.test(match[1]))continue;
-    const value=match[1];
-    const compactValue=value.replace(/\s/g,'').toUpperCase();
-    const valueWords=line.words.filter(word=>{
-     const wordText=String(word.text||'').replace(/[^A-Z0-9./-]/gi,'').toUpperCase();
-     return wordText.length>=3&&compactValue.includes(wordText);
-    });
-    const confidence=valueWords.length?valueWords.reduce((sum,word)=>sum+(Number(word.confidence)||0),0)/valueWords.length:line.confidence;
-    candidates.push({reference:value,confidence,priority:field.priority});
-   }
-  }
-  return candidates.sort((a,b)=>a.priority-b.priority||b.confidence-a.confidence)[0]||null;
- }
  async function analyzeImage(blob){
   if(ocrBusy)return;
   lastImage=blob;
+  ocrReadings=[];
+  candidatePanel.hidden=true;candidatePanel.replaceChildren();
   ocrBusy=true;
   fileInput.disabled=true;searchButton.disabled=true;retryButton.disabled=true;openCameraButton.disabled=true;captureButton.disabled=true;
   try{
    showPreview(blob);
    status.textContent='Analyse de l’image en cours...';
    const worker=await getOcrWorker();
-   const fullResult=await worker.recognize(await prepareOcrImage(blob,false));
-   let detected=referenceByField(fullResult.data);
+   let detectionCanvas=await prepareOcrImage(blob,false);
+   const fullResult=await worker.recognize(detectionCanvas);
+   let detected=DFOcrReference.findReference(fullResult.data);
    if(!detected||detected.priority>0){
     status.textContent='Analyse de l’image en cours...';
-    const cropResult=await worker.recognize(await prepareOcrImage(blob,true));
-    const cropDetection=referenceByField(cropResult.data);
-    if(cropDetection&&(!detected||cropDetection.priority<detected.priority||cropDetection.priority===detected.priority&&cropDetection.confidence>detected.confidence))detected=cropDetection;
+    const centerCanvas=await prepareOcrImage(blob,true);
+    const cropResult=await worker.recognize(centerCanvas);
+    const cropDetection=DFOcrReference.findReference(cropResult.data);
+    if(cropDetection&&(!detected||cropDetection.priority<detected.priority||cropDetection.priority===detected.priority&&cropDetection.confidence>detected.confidence)){detected=cropDetection;detectionCanvas=centerCanvas;}
    }
    if(!detected){
     status.textContent='Analyse de l’image en cours...';
     await worker.setParameters({tessedit_pageseg_mode:'6'});
     try{
-     const blockResult=await worker.recognize(await prepareOcrImage(blob,true));
-     detected=referenceByField(blockResult.data);
+     const centerCanvas=await prepareOcrImage(blob,true);
+     const blockResult=await worker.recognize(centerCanvas);
+     detected=DFOcrReference.findReference(blockResult.data);
+     if(detected)detectionCanvas=centerCanvas;
     }finally{await worker.setParameters({tessedit_pageseg_mode:'11'});}
+   }
+   if(!detected){
+    for(const degrees of [90,270,180]){
+     status.textContent='Orientation de l’étiquette en cours de vérification...';
+     const rotated=rotateCanvas(await prepareOcrImage(blob,false),degrees);
+     const rotatedResult=await worker.recognize(rotated);
+     const rotatedDetection=DFOcrReference.findReference(rotatedResult.data);
+     if(rotatedDetection){detected=rotatedDetection;detectionCanvas=rotated;break;}
+    }
    }
    if(detected){
     textInput.value=detected.reference;
-    const confidence=Math.round(detected.confidence);
-    status.textContent='Référence détectée. Confiance OCR : '+confidence+' %. Vérifiez ou corrigez la référence avant de lancer la recherche.';
-    status.dataset.confidence=String(confidence);
+    ocrReadings=[{reference:detected.reference,confidence:detected.confidence,source:'Première lecture'}];
+    if(detected.valueBox){
+     status.textContent='Vérification de la référence...';
+     const secondReadings=await candidateFromCrop(worker,detectionCanvas,detected.valueBox);
+     for(const reading of secondReadings.slice(0,3))ocrReadings.push({...reading,source:'Lecture recadrée'});
+    }
+    const second=ocrReadings[1];
+    const agrees=second&&second.reference.trim().toUpperCase()===detected.reference.trim().toUpperCase();
+    status.textContent=agrees
+     ?'Référence détectée. Deux lectures concordantes. Vérifiez le champ avant la recherche.'
+     :'Lecture incertaine, veuillez vérifier. Référence détectée dans le champ « '+detected.field+' ».';
+    status.dataset.confidence='medium';
+    renderCandidateReadings(ocrReadings,detected.field);
    }else{
     textInput.value='';
-    status.textContent='Aucune référence détectée. Saisissez ou corrigez la référence dans le champ ci-dessous.';
-    delete status.dataset.confidence;
+    ocrReadings=[];
+    status.textContent='NOT_FOUND — Aucune référence détectée. Repositionnez la référence dans le cadre ou importez une autre photo.';
+    candidatePanel.hidden=true;candidatePanel.replaceChildren();
+    status.dataset.confidence='low';
    }
   }catch(error){
    status.textContent=error.message||'La lecture OCR a échoué. Réessayez avec une photo plus nette.';
+   status.dataset.confidence='low';
   }finally{
    ocrBusy=false;fileInput.disabled=false;searchButton.disabled=false;retryButton.disabled=false;retryButton.hidden=!lastImage;openCameraButton.disabled=false;captureButton.disabled=false;
    fileInput.value='';
@@ -1764,17 +1816,42 @@ icons();
    analyzeImage(blob);
   },'image/jpeg',.92);
  };
+ function exactCatalogueResult(data,reference){
+  return data?.results?.find(item=>String(item?.part?.ref||'').trim().toUpperCase()===reference.trim().toUpperCase())||null;
+ }
  searchButton.onclick=async()=>{
   if(searchBusy)return;
   const reference=textInput.value.trim();
   if(!reference){status.textContent='Aucune référence détectée. Saisissez une référence ou une désignation.';return;}
   searchBusy=true;searchButton.disabled=true;
-  status.textContent='Recherche dans le catalogue...';
+  status.textContent='Vérification de la référence... Recherche dans le catalogue...';
   stopCamera();
-  dialog.close();
   try{
-   await searchNow(reference);
-   if(document.getElementById('count').textContent.startsWith('0 '))notify('Référence introuvable.');
+   const response=await searchNow(reference);
+   if(!response){status.textContent='La recherche dans le catalogue a échoué. Vérifiez la connexion puis réessayez.';return;}
+   if(exactCatalogueResult(response,reference)){
+    const stable=ocrReadings.slice(1).some(reading=>reading.reference.trim().toUpperCase()===ocrReadings[0]?.reference.trim().toUpperCase());
+    status.textContent=stable?'Référence confirmée dans le catalogue.':'Référence confirmée dans le catalogue. Lecture incertaine, veuillez vérifier.';
+    status.dataset.confidence=stable?'high':'medium';
+    dialog.close();notify('Référence confirmée dans le catalogue.');return;
+   }
+   const unchanged=ocrReadings[0]&&reference.toUpperCase()===ocrReadings[0].reference.trim().toUpperCase();
+   const alternatives=unchanged
+    ?ocrReadings.slice(1).filter(reading=>DFOcrReference.readingsAreAmbiguous(ocrReadings[0].reference,reading.reference))
+    :[];
+   for(const alternative of alternatives){
+    status.textContent='Vérification de la référence... Recherche dans le catalogue...';
+    const alternativeResponse=await searchNow(alternative.reference);
+    if(!alternativeResponse){status.textContent='La recherche dans le catalogue a échoué. Vérifiez la connexion puis réessayez.';return;}
+    if(exactCatalogueResult(alternativeResponse,alternative.reference)){
+     textInput.value=alternative.reference;
+     status.textContent='Référence confirmée dans le catalogue. Lecture incertaine, veuillez vérifier.';
+     status.dataset.confidence='medium';
+     dialog.close();notify('Référence confirmée dans le catalogue.');return;
+    }
+   }
+   status.textContent='Référence introuvable dans le catalogue. Vérifiez ou corrigez la référence avant de réessayer.';
+   status.dataset.confidence='medium';
   }finally{searchBusy=false;searchButton.disabled=false;}
  };
  window.addEventListener('pagehide',()=>{
@@ -3772,19 +3849,21 @@ sync();attach();
     const args=arguments;
     if(!on||!eligible()){cache=null;const r=await baseLoad.apply(this,args);try{sync();}catch(e){}return r;}
     const pre=keyOf();
-    if(cache&&cache.key===pre){render(cache);try{sync();}catch(e){}return;}
+    if(cache&&cache.key===pre){render(cache);try{sync();}catch(e){}return {results:cache.items,total:cache.items.length,signals:{interpreted:state.query}};}
     const parts=document.getElementById('parts');
     const p=baseLoad.apply(this,args);const id=requestId;
     if(parts)parts.classList.add('is-sorting');
-    await p;
-    if(id!==requestId){if(parts)parts.classList.remove('is-sorting');return;}
+    const result=await p;
+    if(id!==requestId){if(parts)parts.classList.remove('is-sorting');return result;}
     try{sync();}catch(e){}
     const my=++token;
+    let sortedItems=null;
     try{
       const c=await sortAll(my);
       if(my!==token||id!==requestId){return;}
-      if(c){cache=c;render(c);}else if(parts)parts.classList.remove('is-sorting');
+      if(c){cache=c;sortedItems=c.items;render(c);}else if(parts)parts.classList.remove('is-sorting');
     }catch(e){console.warn('sort-conso',e);if(parts)parts.classList.remove('is-sorting');}
+    return result&&sortedItems?{...result,results:sortedItems}:result;
   };
   if(typeof consoApplyRows==='function'){const b0=consoApplyRows;consoApplyRows=function(){const r=b0.apply(this,arguments);cache=null;return r;};}
   sync();

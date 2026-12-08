@@ -22,6 +22,9 @@ test('health and chat status endpoints', async () => {
   const base = `http://127.0.0.1:${app.address().port}`;
   try {
     assert.equal((await fetch(base + '/health')).status, 200);
+    const ocrScript = await fetch(base + '/js/ocr-reference.js');
+    assert.equal(ocrScript.status, 200);
+    assert.match(await ocrScript.text(), /DFOcrReference/);
     const s = await (await fetch(base + '/api/chat/status')).json();
     assert.equal(s.configured, false);
     assert.equal((await fetch(base + '/api/chat', { method: 'POST' })).status, 503);
