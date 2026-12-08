@@ -1650,28 +1650,39 @@ icons();
  async function getOcrWorker(){
   if(!window.Tesseract)throw Error('Le moteur OCR n’est pas chargé. Rechargez la page puis réessayez.');
   if(!workerPromise){
-   workerPromise=window.Tesseract.createWorker('eng',1,{logger:message=>{
+   workerPromise=window.Tesseract.createWorker('eng+chi_sim',1,{logger:message=>{
     if(message.status==='recognizing text')status.textContent='Analyse de l’image en cours... '+Math.round(message.progress*100)+' %';
    }}).then(async worker=>{
-    await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-./',preserve_interword_spaces:'1'});
+    await worker.setParameters({preserve_interword_spaces:'1'});
     return worker;
    }).catch(error=>{workerPromise=null;throw error;});
   }
   return workerPromise;
  }
- function referenceCandidates(data){
-  const text=String(data.text||'');
-  const matches=text.match(/[A-Z0-9]+(?:\s*[-./]\s*[A-Z0-9]+)+|[A-Z0-9]{5,}/gi)||[];
-  return matches.map(reference=>{
-   const compact=reference.replace(/\s/g,'');
-   if(!/\d/.test(compact)||(!/[A-Z]/i.test(compact)&&compact.length<6))return null;
-   const words=(data.words||[]).filter(word=>{
-    const wordText=String(word.text||'').replace(/\s/g,'').toUpperCase();
-    return wordText.length>=3&&(compact.toUpperCase().includes(wordText)||wordText.includes(compact.toUpperCase()));
-   });
-   const confidence=words.length?words.reduce((sum,word)=>sum+(Number(word.confidence)||0),0)/words.length:Number(data.confidence)||0;
-   return{reference:reference.trim(),confidence,score:confidence+Math.min(compact.length,20)*.15};
-  }).filter(Boolean).sort((a,b)=>b.score-a.score||b.reference.length-a.reference.length);
+ function referenceByField(data){
+  const fields=[
+   {priority:0,pattern:/备件号\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:1,pattern:/\bParts\s+No\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:2,pattern:/\bPart\s+No\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:3,pattern:/\bP\s*\/\s*N\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:4,pattern:/\bPart\s+Number\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:5,pattern:/\bRef\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i}
+  ];
+  const lines=Array.isArray(data.lines)&&data.lines.length?data.lines.map(line=>({text:String(line.text||''),confidence:Number(line.confidence)||Number(data.confidence)||0,words:line.words||[]})):String(data.text||'').split(/\r?\n/).map(text=>({text,confidence:Number(data.confidence)||0,words:data.words||[]}));
+  for(const field of fields){
+   for(const line of lines){
+    const match=line.text.match(field.pattern);
+    if(!match||!/[0-9]/.test(match[1]))continue;
+    const value=match[1];
+    const valueWords=line.words.filter(word=>{
+     const wordText=String(word.text||'').trim();
+     return wordText.length>=3&&value.includes(wordText);
+    });
+    const confidence=valueWords.length?valueWords.reduce((sum,word)=>sum+(Number(word.confidence)||0),0)/valueWords.length:line.confidence;
+    return{reference:value,confidence,priority:field.priority};
+   }
+  }
+  return null;
  }
  async function analyzeImage(blob){
   if(ocrBusy)return;
@@ -1683,21 +1694,20 @@ icons();
    status.textContent='Analyse de l’image en cours...';
    const worker=await getOcrWorker();
    const fullResult=await worker.recognize(await prepareOcrImage(blob,false));
-   let result=fullResult,candidates=referenceCandidates(fullResult.data);
-   if(!candidates.length||candidates[0].confidence<45){
+   let detected=referenceByField(fullResult.data);
+   if(!detected||detected.priority>0){
     status.textContent='Analyse de l’image en cours...';
     const cropResult=await worker.recognize(await prepareOcrImage(blob,true));
-    const cropCandidates=referenceCandidates(cropResult.data);
-    if(cropCandidates.length&&(!candidates.length||cropCandidates[0].score>candidates[0].score)){result=cropResult;candidates=cropCandidates;}
+    const cropDetection=referenceByField(cropResult.data);
+    if(cropDetection&&(!detected||cropDetection.priority<detected.priority||cropDetection.priority===detected.priority&&cropDetection.confidence>detected.confidence))detected=cropDetection;
    }
-   if(candidates.length){
-    const detected=candidates[0];
+   if(detected){
     textInput.value=detected.reference;
     const confidence=Math.round(detected.confidence);
     status.textContent='Référence détectée. Confiance OCR : '+confidence+' %. Vérifiez ou corrigez la référence avant de lancer la recherche.';
     status.dataset.confidence=String(confidence);
    }else{
-    textInput.value=String(result.data.text||'').trim();
+    textInput.value='';
     status.textContent='Aucune référence détectée. Saisissez ou corrigez la référence dans le champ ci-dessous.';
     delete status.dataset.confidence;
    }
