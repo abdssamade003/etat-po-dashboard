@@ -1662,10 +1662,10 @@ icons();
  function referenceByField(data){
   const fields=[
    {priority:0,pattern:/备件号\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:1,pattern:/\bParts\s+No\s*\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:2,pattern:/\bPart\s+No\s*\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:1,pattern:/\bParts\s*No\b\s*\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:2,pattern:/\bPart\s*No\b\s*\.?\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
    {priority:3,pattern:/\bP\s*\/\s*N\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
-   {priority:4,pattern:/\bPart\s+Number\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
+   {priority:4,pattern:/\bPart\s*Number\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i},
    {priority:5,pattern:/\bRef\b\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i}
   ];
   const lines=Array.isArray(data.lines)&&data.lines.length?data.lines.map(line=>({text:String(line.text||''),confidence:Number(line.confidence)||Number(data.confidence)||0,words:line.words||[]})):String(data.text||'').split(/\r?\n/).map(text=>({text,confidence:Number(data.confidence)||0,words:data.words||[]}));
@@ -1715,6 +1715,14 @@ icons();
     const cropResult=await worker.recognize(await prepareOcrImage(blob,true));
     const cropDetection=referenceByField(cropResult.data);
     if(cropDetection&&(!detected||cropDetection.priority<detected.priority||cropDetection.priority===detected.priority&&cropDetection.confidence>detected.confidence))detected=cropDetection;
+   }
+   if(!detected){
+    status.textContent='Analyse de l’image en cours...';
+    await worker.setParameters({tessedit_pageseg_mode:'6'});
+    try{
+     const blockResult=await worker.recognize(await prepareOcrImage(blob,true));
+     detected=referenceByField(blockResult.data);
+    }finally{await worker.setParameters({tessedit_pageseg_mode:'11'});}
    }
    if(detected){
     textInput.value=detected.reference;
