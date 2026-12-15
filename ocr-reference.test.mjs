@@ -46,6 +46,30 @@ test('all supported English field labels return their exact associated values', 
   }
 });
 
+test('invoice N PO and reference labels return the PO number', () => {
+  for (const text of [
+    'N° PO: 2026000393',
+    'Référence: 2026000393',
+    'Reference: 2026000393',
+    'Réf: 2026000393',
+    'Reference.: DFSPLPC-2026000354',
+    'Referance: DFSPLPC-2026000354',
+    'Réference: DFSPLPC-2026000354',
+    'Référence: DFSPLPC-2026000354'
+  ]) {
+    const detected = findReference({ text });
+    assert.ok(detected, 'N° PO label should be detected for: ' + text);
+    assert.equal(detected.reference, text.includes('2026000354') ? 'DFSPLPC-2026000354' : '2026000393');
+    assert.equal(detected.field, 'N° PO');
+  }
+});
+
+test('DFSPLPO invoice references are preserved exactly', () => {
+  const detected = findReference({ text: 'Référence: DFSPLPO-2026000433' });
+  assert.equal(detected.reference, 'DFSPLPO-2026000433');
+  assert.equal(detected.field, 'N° PO');
+});
+
 test('a merged OCR word crops to the value portion rather than the field label', () => {
   const merged = word('PartNo.:37720201600D031A', 10, 260);
   const detected = findReference({ words: [merged] });

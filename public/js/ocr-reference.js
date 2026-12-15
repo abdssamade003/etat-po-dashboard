@@ -5,9 +5,10 @@
     { label: 'Part No.', pattern: /\bPart\s*No\b\.?/i },
     { label: 'P/N', pattern: /\bP\s*\/\s*N\b/i },
     { label: 'Part Number', pattern: /\bPart\s*Number\b/i },
-    { label: 'Ref', pattern: /\bRef\b/i }
+    { label: 'Ref', pattern: /\bRef\b/i },
+    { label: 'N° PO', pattern: /\b(?:N\s*[°º]?\s*PO|R[ée]f(?:[ée]rence|erence|erance)?|Ref(?:[ée]rence|erence|erance)?|Reference|Referance)\b/i }
   ];
-  const valuePattern = /^\s*[:：]?\s*([A-Z0-9][A-Z0-9./-]*)/i;
+  const valuePattern = /^\s*(?:[:：.]+\s*)?([A-Z0-9][A-Z0-9./-]*)/i;
   const ambiguousPairs = ['B8', 'O0', 'I1', 'L1', 'S5', 'Z2'];
 
   function getBox(word) {

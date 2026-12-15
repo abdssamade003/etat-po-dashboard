@@ -25,10 +25,48 @@ test('health and chat status endpoints', async () => {
     const ocrScript = await fetch(base + '/js/ocr-reference.js');
     assert.equal(ocrScript.status, 200);
     assert.match(await ocrScript.text(), /DFOcrReference/);
+    const poOcrScript = await fetch(base + '/js/po-reference-ocr.js');
+    assert.equal(poOcrScript.status, 200);
+    assert.match(await poOcrScript.text(), /readReference/);
     const s = await (await fetch(base + '/api/chat/status')).json();
     assert.equal(s.configured, false);
     assert.equal((await fetch(base + '/api/chat', { method: 'POST' })).status, 503);
     assert.equal((await fetch(base + '/nope')).status, 404);
+  } finally { app.close(); }
+});
+
+test('PO document proxy validates Drive IDs and returns only PDF content', async () => {
+  const calls = [];
+  const pdf = Buffer.from('%PDF-1.4\ninvoice');
+  const app = createApp({}, async (url, options) => {
+    calls.push({ url, options });
+    return new Response(pdf, { headers: { 'Content-Type': 'application/pdf' } });
+  });
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  try {
+    const invalid = await fetch(base + '/po-document?id=https://example.com');
+    assert.equal(invalid.status, 400);
+    assert.equal(calls.length, 0);
+
+    const res = await fetch(base + '/po-document?id=1W40tOlCb09zW7oOmDOAfUZ2');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/pdf');
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), pdf);
+    assert.equal(calls[0].url, 'https://drive.google.com/uc?export=download&id=1W40tOlCb09zW7oOmDOAfUZ2');
+  } finally { app.close(); }
+});
+
+test('PO document proxy recognizes scanned invoice images', async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x01]);
+  const app = createApp({}, async () => new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } }));
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  try {
+    const res = await fetch(base + '/po-document?id=1W40tOlCb09zW7oOmDOAfUZ2');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), jpeg);
   } finally { app.close(); }
 });
 

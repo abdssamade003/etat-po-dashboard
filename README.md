@@ -16,4 +16,4 @@ Voir `.env.example`. Sans `AI_API_KEY`, `AI_MODEL`, `APP_ORIGINS` et un token (o
 
 ## Déploiement
 - **Docker / Coolify / Render** : `docker build -t dongfeng . && docker run -p 3000:3000 --env-file .env dongfeng` (healthcheck `/health`).
-- **GitHub Pages** (statique, sans chat) : workflow `.github/workflows/pages.yml` publie `public/`. Pour activer le chat, déployer le backend ailleurs et mettre son URL dans `<meta name="df-chat-api" content="...">` de `index.html`, puis ajouter l'URL Pages dans `APP_ORIGINS`.
+- **GitHub Pages** (statique, sans chat ni lecture OCR des PDF PO) : workflow `.github/workflows/pages.yml` publie `public/`. Pour activer le chat, déployer le backend ailleurs et mettre son URL dans `<meta name="df-chat-api" content="...">` de `index.html`, puis ajouter l'URL Pages dans `APP_ORIGINS`. L’OCR des références PO depuis les PDF nécessite aussi le backend `server.mjs` sur la même origine.

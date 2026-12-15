@@ -58,6 +58,29 @@ async function readJSON(req){
   for await(const chunk of req){size+=chunk.length;if(size>80000)throw fail('request_too_large',413);chunks.push(chunk);}
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw fail('invalid_json');}
 }
+async function readLimited(response,limit){
+  if(!response.body)throw fail('document_unavailable',502);
+  const reader=response.body.getReader(),chunks=[];let size=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>limit){await reader.cancel().catch(()=>{});throw fail('document_too_large',413);}
+      chunks.push(Buffer.from(value));
+    }
+  }finally{reader.releaseLock();}
+  return Buffer.concat(chunks,size);
+}
+function documentType(bytes){
+  if(bytes.subarray(0,5).toString('ascii')==='%PDF-')return 'application/pdf';
+  if(bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return 'image/jpeg';
+  if(bytes.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])))return 'image/png';
+  if(bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP')return 'image/webp';
+  if(bytes.subarray(0,6).toString('ascii')==='GIF87a'||bytes.subarray(0,6).toString('ascii')==='GIF89a')return 'image/gif';
+  if(bytes.subarray(0,4).toString('ascii')==='II*\x00'||bytes.subarray(0,4).toString('ascii')==='MM\x00*')return 'image/tiff';
+  return '';
+}
 export function createApp(env=process.env,fetcher=fetch){
   const origins=new Set((env.APP_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean));
   const publicAccess=env.CHAT_PUBLIC_ACCESS==='true';
@@ -102,6 +125,30 @@ export function createApp(env=process.env,fetcher=fetch){
         const script=await readFile(new URL('./public/js/ocr-reference.js',import.meta.url));
         res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
         return res.end(req.method==='HEAD'?undefined:script);
+      }
+      if(path==='/js/po-reference-ocr.js'){
+        if(!['GET','HEAD'].includes(req.method))return send(405,{error:'method_not_allowed'});
+        const script=await readFile(new URL('./public/js/po-reference-ocr.js',import.meta.url));
+        res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
+        return res.end(req.method==='HEAD'?undefined:script);
+      }
+      if(path==='/po-document'){
+        if(req.method!=='GET')return send(405,{error:'method_not_allowed'});
+        const fetchSite=req.headers['sec-fetch-site'];
+        if(fetchSite&& !['same-origin','same-site','none'].includes(fetchSite))return send(403,{error:'same_origin_only'});
+        const id=new URL(req.url,'http://internal').searchParams.get('id')||'';
+        if(!/^[A-Za-z0-9_-]{10,200}$/.test(id))return send(400,{error:'invalid_file_id'});
+        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
+        try{
+          const upstream=await fetcher('https://drive.google.com/uc?export=download&id='+encodeURIComponent(id),{redirect:'follow',signal:controller.signal});
+          if(!upstream.ok)return send(502,{error:'document_unavailable'});
+          const bytes=await readLimited(upstream,20*1024*1024);
+          const type=documentType(bytes);
+          if(!type)return send(415,{error:'unsupported_document_type'});
+          res.writeHead(200,{'Content-Type':type,'Content-Length':bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+          return res.end(bytes);
+        }catch(e){return send(e.status||502,{error:e.status?e.message:'document_unavailable'});}
+        finally{clearTimeout(timeout);}
       }
       if(path.startsWith('/api/')){
         if(origin&&!origins.has(origin))return send(403,{error:'origin_denied'});
