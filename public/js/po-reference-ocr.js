@@ -3,9 +3,12 @@
   const workerUrl = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
   const completed = new Map();
   const pending = new Set();
+  const pendingWrites = new Set();
   const queue = [];
   let latestRows = [];
   let running = false;
+  let writerConfigured;
+  let writerAuthRequired = false;
   let pdfJsPromise;
   let ocrWorkerPromise;
 
@@ -36,8 +39,12 @@
     if (isDFSPLPO(reference)) return escapeText(reference);
     if (isDFSPLPO(row.po)) return escapeText(row.po);
     if (row.poOcrStatus === 'reading') return 'Lecture du PDF…';
+    if (row.poOcrStatus === 'saving') return 'Enregistrement…';
+    if (row.poOcrStatus === 'unsaved') return 'Non enregistré';
     if (row.poOcrStatus === 'failed') return 'Référence non détectée';
     if (row.poOcrStatus === 'missing') return 'PDF manquant';
+    if (row.poOcrStatus === 'write-auth-required') return 'Accès Sheets requis';
+    if (row.poOcrStatus === 'writer-not-configured') return 'Écriture Sheets requise';
     return escapeText(row.po || '—');
   }
 
@@ -93,6 +100,51 @@
     const response = await fetch(endpoint, { cache: 'no-store' });
     if (!response.ok) throw new Error('Le serveur n’a pas pu lire le document (' + response.status + ').');
     return { data: await response.arrayBuffer(), type: response.headers.get('content-type') || '' };
+  }
+
+  async function checkWriter() {
+    if (writerConfigured !== undefined) return writerConfigured;
+    const endpoint = new URL('/po-reference/status', root.parent.location.origin);
+    const response = await fetch(endpoint, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Impossible de vérifier la configuration d’écriture Google Sheets.');
+    const status = await response.json();
+    writerAuthRequired = status.configured === true && status.authenticated !== true;
+    writerConfigured = status.configured === true && status.authenticated === true;
+    return writerConfigured;
+  }
+
+  async function saveReference(id, reference) {
+    const invoices = [...new Set(latestRows
+      .filter(row => driveId(row.pieceUrl) === id)
+      .map(row => String(row.facture || '').trim())
+      .filter(Boolean))];
+    if (!invoices.length) throw new Error('Numéro de facture absent pour la sauvegarde.');
+    const endpoint = new URL('/po-reference', root.parent.location.origin);
+    for (const invoice of invoices) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invoice, fileId: id, reference })
+      });
+      if (!response.ok) throw new Error('Google Sheets a refusé la sauvegarde (' + response.status + ').');
+      const result = await response.json();
+      if (!result.ok) throw new Error('Google Sheets n’a pas confirmé la sauvegarde.');
+    }
+  }
+
+  function scheduleSave(id, reference) {
+    if (!id || pendingWrites.has(id)) return;
+    pendingWrites.add(id);
+    void saveReference(id, reference).then(() => {
+      const result = { reference, saved: true, status: 'done' };
+      completed.set(id, result);
+      applyResult(id, result);
+    }).catch(error => {
+      console.warn('PO reference write-back failed for Drive file ' + id, error);
+      const result = { reference, saved: false, writeFailed: true, status: 'unsaved' };
+      completed.set(id, result);
+      applyResult(id, result);
+    }).finally(() => pendingWrites.delete(id));
   }
 
   async function recognizeImage(data, type) {
@@ -152,8 +204,11 @@
   function applyResult(id, result) {
     for (const row of latestRows) {
       if (driveId(row.pieceUrl) !== id) continue;
-      row.poOcrStatus = result.reference ? 'done' : 'failed';
-      if (result.reference) row.reference = result.reference;
+      row.poOcrStatus = result.status || (result.reference ? 'done' : 'failed');
+      if (result.reference) {
+        row.reference = result.reference;
+        if (result.saved) row.po = result.reference;
+      }
     }
     if (typeof root.renderAll === 'function') root.renderAll();
   }
@@ -161,7 +216,8 @@
   async function drainQueue() {
     if (running) return;
     running = true;
-    let failures = 0;
+    let readFailures = 0;
+    let saveFailures = 0;
     try {
       while (queue.length) {
         const id = queue.shift();
@@ -171,35 +227,86 @@
         }
         try {
           const reference = await readReference(id);
-          const result = { reference };
+          const result = { reference, saved: false, status: reference ? 'saving' : 'failed' };
           completed.set(id, result);
           applyResult(id, result);
-          if (!reference) failures++;
+          if (!reference) {
+            readFailures++;
+            continue;
+          }
+          pendingWrites.add(id);
+          try {
+            await saveReference(id, reference);
+            result.saved = true;
+            result.status = 'done';
+            applyResult(id, result);
+          } catch (error) {
+            result.status = 'unsaved';
+            result.writeFailed = true;
+            console.warn('PO reference write-back failed for Drive file ' + id, error);
+            applyResult(id, result);
+            saveFailures++;
+          } finally {
+            pendingWrites.delete(id);
+          }
         } catch (error) {
           console.warn('PO invoice OCR failed for Drive file ' + id, error);
-          const result = { reference: '' };
+          const result = { reference: '', status: 'failed' };
           completed.set(id, result);
           applyResult(id, result);
-          failures++;
+          readFailures++;
         } finally {
           pending.delete(id);
         }
       }
     } finally {
       running = false;
-      if (failures && typeof root.showToast === 'function') {
-        root.showToast(failures + ' PDF(s) n’ont pas fourni de numéro DFSPLPO. Vérifiez les documents.', 'warn', 'Références PO');
+      if (readFailures && typeof root.showToast === 'function') {
+        root.showToast(readFailures + ' document(s) n’ont pas fourni de numéro DFSPLPO lisible.', 'warn', 'Références PO');
+      }
+      if (saveFailures && typeof root.showToast === 'function') {
+        root.showToast(saveFailures + ' référence(s) OCR restent à enregistrer dans Google Sheets.', 'error', 'Écriture Google Sheets');
       }
     }
   }
 
-  function process(rows, retryFailed) {
+  async function process(rows, retryFailed) {
     latestRows = rows;
+    let enabled;
+    try {
+      enabled = await checkWriter();
+    } catch (error) {
+      console.warn('PO reference write-back status unavailable', error);
+      enabled = false;
+      writerAuthRequired = false;
+    }
     const newestFirst = [...rows].sort((a, b) => (b.dateSort || 0) - (a.dateSort || 0));
     for (const row of newestFirst) {
       const knownReference = String(row.reference || '').trim();
-      if (isDFSPLPO(knownReference) || isDFSPLPO(row.po)) continue;
       const id = driveId(row.pieceUrl);
+      if (isDFSPLPO(row.po)) {
+        row.poOcrStatus = 'done';
+        continue;
+      }
+      if (isDFSPLPO(knownReference)) {
+        const previous = completed.get(id);
+        if (previous && previous.saved) {
+          row.po = knownReference;
+          row.poOcrStatus = 'done';
+        } else if (!enabled) {
+          row.poOcrStatus = writerAuthRequired ? 'write-auth-required' : 'writer-not-configured';
+        } else if (previous && previous.writeFailed && !retryFailed) {
+          row.poOcrStatus = 'unsaved';
+        } else if (id && !pendingWrites.has(id)) {
+          row.poOcrStatus = 'saving';
+          scheduleSave(id, knownReference);
+        }
+        continue;
+      }
+      if (!enabled) {
+        row.poOcrStatus = writerAuthRequired ? 'write-auth-required' : 'writer-not-configured';
+        continue;
+      }
       if (!id) {
         row.poOcrStatus = 'missing';
         continue;
@@ -208,7 +315,11 @@
       const previous = completed.get(id);
       if (previous) {
         row.reference = previous.reference || row.reference;
-        row.poOcrStatus = previous.reference ? 'done' : 'failed';
+        row.poOcrStatus = previous.status || (previous.reference ? 'done' : 'failed');
+        if (previous.reference && !previous.saved && (retryFailed || !previous.writeFailed) && !pendingWrites.has(id)) {
+          row.poOcrStatus = 'saving';
+          scheduleSave(id, previous.reference);
+        }
       } else {
         row.poOcrStatus = 'reading';
         if (!pending.has(id)) {

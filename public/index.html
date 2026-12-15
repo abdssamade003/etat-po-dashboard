@@ -1886,10 +1886,25 @@ function openPO(){if(!poUnlocked()){showPOLock();return;}const view=document.get
     e.preventDefault();err.textContent='';
     if(!(window.crypto&&crypto.subtle)){err.textContent='Ouvrez la page en HTTPS pour vérifier le mot de passe.';return;}
     btn.disabled=true;
-    const ok=(await poSha256Hex(input.value))===PO_PASSWORD_HASH;
-    btn.disabled=false;
-    if(ok){try{sessionStorage.setItem(PO_LOCK_KEY,'1');}catch(e){}input.value='';unlockPO();}
-    else{err.textContent='Mot de passe incorrect. Réessayez.';input.select();form.classList.remove('shake');void form.offsetWidth;form.classList.add('shake');}
+    const password=input.value;
+    const ok=(await poSha256Hex(password))===PO_PASSWORD_HASH;
+    if(ok){
+      try{
+        const response=await fetch('/po-reference/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});
+        if(!response.ok&&response.status!==404&&response.status!==503)console.warn('PO write authorization was not granted.');
+      }catch(error){console.warn('PO write authorization is unavailable.',error);}
+      try{sessionStorage.setItem(PO_LOCK_KEY,'1');}catch(e){}
+      input.value='';
+      btn.disabled=false;
+      unlockPO();
+    }else{
+      btn.disabled=false;
+      err.textContent='Mot de passe incorrect. Réessayez.';
+      input.select();
+      form.classList.remove('shake');
+      void form.offsetWidth;
+      form.classList.add('shake');
+    }
   });
   // si l'on arrive directement sur la section PO avant le chargement de ce script
   if(typeof state!=='undefined'&&state.page==='PO')openPO();

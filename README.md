@@ -12,8 +12,13 @@ npm test
 ```
 
 ## Variables d'environnement
-Voir `.env.example`. Sans `AI_API_KEY`, `AI_MODEL`, `APP_ORIGINS` et un token (ou `CHAT_PUBLIC_ACCESS=true`), le chat répond `not_configured`; le reste du dashboard marche.
+Configurer les variables dans l’environnement du backend. Sans `AI_API_KEY`, `AI_MODEL`, `APP_ORIGINS` et un token (ou `CHAT_PUBLIC_ACCESS=true`), le chat répond `not_configured`; le reste du dashboard marche.
+
+### Enregistrement des références PO dans Google Sheets
+Pour enregistrer une seule fois les références `DFSPLPO-...` détectées par OCR dans la colonne D (`N° PO`), déployer `google-apps-script/Code.gs` comme application Web Apps Script. Le script associe la facture en colonne B au lien Drive en colonne H et écrit en colonne D. Dans les propriétés du script, définir `PO_SHEET_ID`, `PO_SHEET_GID` (par défaut `0`) et `PO_SYNC_TOKEN` (secret aléatoire d’au moins 32 caractères). Déployer l’application pour qu’elle s’exécute en tant que propriétaire du Sheet et choisir l’accès « Anyone »; le secret partagé autorise les écritures.
+
+Configurer ensuite le backend avec `PO_SHEET_WEBHOOK_URL` (URL HTTPS `/macros/s/.../exec`), `PO_SHEET_WEBHOOK_TOKEN` (le même secret que `PO_SYNC_TOKEN`) et `PO_SHEET_WRITE_PASSWORD` (le mot de passe utilisé pour déverrouiller la section PO). Le mot de passe sert à créer une session d’écriture temporaire; les secrets restent côté serveur. Quand le write-back est configuré, l’OCR écrit la valeur dans la colonne D; les synchronisations suivantes lisent cette valeur du Sheet et ne relisent pas le PDF. Sans cette configuration ou sans session autorisée, l’OCR ne démarre pas afin d’éviter des lectures coûteuses non enregistrées.
 
 ## Déploiement
 - **Docker / Coolify / Render** : `docker build -t dongfeng . && docker run -p 3000:3000 --env-file .env dongfeng` (healthcheck `/health`).
-- **GitHub Pages** (statique, sans chat ni lecture OCR des PDF PO) : workflow `.github/workflows/pages.yml` publie `public/`. Pour activer le chat, déployer le backend ailleurs et mettre son URL dans `<meta name="df-chat-api" content="...">` de `index.html`, puis ajouter l'URL Pages dans `APP_ORIGINS`. L’OCR des références PO depuis les PDF nécessite aussi le backend `server.mjs` sur la même origine.
+- **GitHub Pages** (statique, sans chat ni lecture OCR des PDF PO) : workflow `.github/workflows/pages.yml` publie `public/`. Pour activer le chat, déployer le backend ailleurs et mettre son URL dans `<meta name="df-chat-api" content="...">` de `index.html`, puis ajouter l'URL Pages dans `APP_ORIGINS`. L'OCR des références PO et leur enregistrement dans Google Sheets nécessitent le backend `server.mjs` sur la même origine.

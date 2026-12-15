@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
-import { timingSafeEqual, createHash } from 'node:crypto';
+import { timingSafeEqual, createHash, createHmac, randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -98,10 +98,51 @@ export function createApp(env=process.env,fetcher=fetch){
     return url+'/v1/messages';
   };
   const apiURL=normalizeRequestURL(apiBase);
+  const poWebhookValue=String(env.PO_SHEET_WEBHOOK_URL||'').trim();
+  const poWebhookToken=String(env.PO_SHEET_WEBHOOK_TOKEN||'').trim();
+  const poWritePassword=String(env.PO_SHEET_WRITE_PASSWORD||'');
+  if(Boolean(poWebhookValue)!==Boolean(poWebhookToken))throw Error('Configure both PO_SHEET_WEBHOOK_URL and PO_SHEET_WEBHOOK_TOKEN');
+  let poWebhookUrl='';
+  if(poWebhookValue){
+    const url=new URL(poWebhookValue);
+    if(url.protocol!=='https:'||url.hostname!=='script.google.com'||!/^\/macros\/s\/[^/]+\/exec$/.test(url.pathname)||url.username||url.password||url.search||url.hash)throw Error('PO_SHEET_WEBHOOK_URL must be an HTTPS Apps Script web app URL');
+    if(poWebhookToken.length<32)throw Error('PO_SHEET_WEBHOOK_TOKEN must be at least 32 characters');
+    poWebhookUrl=url.href;
+  }
+  const sheetWriteConfigured=Boolean(poWebhookUrl&&poWritePassword);
   const maxDaily=Number(env.DAILY_REQUEST_LIMIT||100);
   if(!Number.isInteger(maxDaily)||maxDaily<0||maxDaily>10000)throw Error('Invalid DAILY_REQUEST_LIMIT');
   const usageFile=env.USAGE_FILE||fileURLToPath(new URL('./data/usage.json',import.meta.url));
-  let accounting=Promise.resolve(),busy=0;const attempts=new Map();
+  let accounting=Promise.resolve(),busy=0;const attempts=new Map(),poAuthAttempts=new Map();
+  const createPoSession=()=>{
+    const payload=Buffer.from((Date.now()+12*60*60*1000)+'.'+randomBytes(16).toString('hex')).toString('base64url');
+    const signature=createHmac('sha256',poWebhookToken).update(payload).digest('base64url');
+    return payload+'.'+signature;
+  };
+  const hasPoSession=req=>{
+    const cookie=String(req.headers.cookie||'').split(';').map(value=>value.trim()).find(value=>value.startsWith('po_sheet_session='));
+    if(!cookie)return false;
+    const [payload,signature,...extra]=cookie.slice('po_sheet_session='.length).split('.');
+    if(!payload||!signature||extra.length)return false;
+    const supplied=Buffer.from(signature,'base64url');
+    const expected=createHmac('sha256',poWebhookToken).update(payload).digest();
+    if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return false;
+    const expires=Number(Buffer.from(payload,'base64url').toString('utf8').split('.')[0]);
+    return Number.isSafeInteger(expires)&&expires>Date.now();
+  };
+  const sameSiteRequest=req=>{
+    const fetchSite=req.headers['sec-fetch-site'];
+    return !fetchSite||['same-origin','same-site','none'].includes(fetchSite);
+  };
+  const withinPoAuthLimit=req=>{
+    const now=Date.now();
+    for(const [key,value] of poAuthAttempts)if(now-value.start>60000)poAuthAttempts.delete(key);
+    const peer=req.socket.remoteAddress||'unknown';
+    const attempt=poAuthAttempts.get(peer)||{start:now,count:0};
+    if(poAuthAttempts.size>=2000&&!poAuthAttempts.has(peer))return false;
+    poAuthAttempts.set(peer,attempt);
+    return ++attempt.count<=10;
+  };
   async function reserve(){
     if(maxDaily===0)return; // Explicitly disable the daily quota when requested by the owner.
     const action=accounting.then(async()=>{
@@ -116,7 +157,7 @@ export function createApp(env=process.env,fetcher=fetch){
   }
   return http.createServer(async(req,res)=>{
     const origin=req.headers.origin;
-    const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
+    const send=(status,body,headers={})=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(body));};
     try{
       const path=new URL(req.url,'http://internal').pathname;
       if(path==='/health'&&req.method==='GET')return send(200,{ok:true});
@@ -148,6 +189,46 @@ export function createApp(env=process.env,fetcher=fetch){
           res.writeHead(200,{'Content-Type':type,'Content-Length':bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
           return res.end(bytes);
         }catch(e){return send(e.status||502,{error:e.status?e.message:'document_unavailable'});}
+        finally{clearTimeout(timeout);}
+      }
+      if(path==='/po-reference/status'){
+        if(req.method!=='GET')return send(405,{error:'method_not_allowed'});
+        return send(200,{configured:sheetWriteConfigured,authenticated:sheetWriteConfigured&&hasPoSession(req)});
+      }
+      if(path==='/po-reference/auth'){
+        if(req.method!=='POST')return send(405,{error:'method_not_allowed'});
+        if(!sameSiteRequest(req))return send(403,{error:'same_origin_only'});
+        if(!sheetWriteConfigured)return send(503,{error:'sheet_write_not_configured'});
+        if(!req.headers['content-type']?.startsWith('application/json'))return send(415,{error:'json_required'});
+        if(!withinPoAuthLimit(req))return send(429,{error:'rate_limit'});
+        const body=await readJSON(req);
+        const password=body&&typeof body.password==='string'?body.password:'';
+        if(password.length>256||!timingSafeEqual(hash(password),hash(poWritePassword)))return send(401,{error:'unauthorized'});
+        const secure=req.socket.encrypted||String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https';
+        const cookie='po_sheet_session='+createPoSession()+'; HttpOnly; SameSite=Strict; Path=/po-reference; Max-Age=43200'+(secure?'; Secure':'');
+        return send(200,{ok:true},{'Set-Cookie':cookie});
+      }
+      if(path==='/po-reference'){
+        if(req.method!=='POST')return send(405,{error:'method_not_allowed'});
+        if(!sameSiteRequest(req))return send(403,{error:'same_origin_only'});
+        if(!sheetWriteConfigured)return send(503,{error:'sheet_write_not_configured'});
+        if(!hasPoSession(req))return send(401,{error:'unauthorized'});
+        if(!req.headers['content-type']?.startsWith('application/json'))return send(415,{error:'json_required'});
+        const body=await readJSON(req);
+        if(!body||typeof body!=='object'||Array.isArray(body))return send(400,{error:'invalid_po_reference'});
+        const invoice=typeof body.invoice==='string'?body.invoice.trim():'';
+        const fileId=typeof body.fileId==='string'?body.fileId.trim():'';
+        const reference=typeof body.reference==='string'?body.reference.trim().toUpperCase():'';
+        if(!/^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/.test(invoice)||!/^[A-Za-z0-9_-]{10,200}$/.test(fileId)||!/^DFSPLPO-\d{6,}$/.test(reference))return send(400,{error:'invalid_po_reference'});
+        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
+        try{
+          const upstream=await fetcher(poWebhookUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:poWebhookToken,invoice,fileId,reference}),redirect:'follow',signal:controller.signal});
+          if(!upstream.ok)return send(502,{error:'sheet_write_unavailable'});
+          let result;
+          try{result=await upstream.json();}catch{return send(502,{error:'invalid_sheet_write_response'});}
+          if(!result||result.ok!==true)return send(result&&result.error==='reference_conflict'?409:502,{error:result&&result.error==='reference_conflict'?'reference_conflict':'sheet_write_rejected'});
+          return send(200,{ok:true,status:result.status||'saved'});
+        }catch{return send(502,{error:'sheet_write_unavailable'});}
         finally{clearTimeout(timeout);}
       }
       if(path.startsWith('/api/')){

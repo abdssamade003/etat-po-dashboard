@@ -70,6 +70,119 @@ test('PO document proxy recognizes scanned invoice images', async () => {
   } finally { app.close(); }
 });
 
+test('PO reference write-back is configured, validates input, and keeps its token server-side', async () => {
+  const calls = [];
+  const app = createApp({
+    PO_SHEET_WEBHOOK_URL: 'https://script.google.com/macros/s/test-deployment/exec',
+    PO_SHEET_WEBHOOK_TOKEN: 'test-token-that-is-at-least-thirty-two-characters',
+    PO_SHEET_WRITE_PASSWORD: 'dashboard-passphrase'
+  }, async (url, options) => {
+    calls.push({ url, options });
+    return Response.json({ ok: true, status: 'saved' });
+  });
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  try {
+    assert.deepEqual(await (await fetch(base + '/po-reference/status')).json(), { configured: true, authenticated: false });
+
+    const unauthorized = await fetch(base + '/po-reference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        invoice: 'INV-123',
+        fileId: '1W40tOlCb09zW7oOmDOAfUZ2',
+        reference: 'DFSPLPO-2026000433'
+      })
+    });
+    assert.equal(unauthorized.status, 401);
+
+    const badLogin = await fetch(base + '/po-reference/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'wrong-password' })
+    });
+    assert.equal(badLogin.status, 401);
+
+    const login = await fetch(base + '/po-reference/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'dashboard-passphrase' })
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+
+    const invalid = await fetch(base + '/po-reference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ invoice: 'INV-123', fileId: '1W40tOlCb09zW7oOmDOAfUZ2', reference: 'BC123' })
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(calls.length, 0);
+
+    const saved = await fetch(base + '/po-reference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        invoice: 'INV-123',
+        fileId: '1W40tOlCb09zW7oOmDOAfUZ2',
+        reference: 'dfsplpo-2026000433'
+      })
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(await saved.json(), { ok: true, status: 'saved' });
+    assert.equal(calls[0].url, 'https://script.google.com/macros/s/test-deployment/exec');
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      token: 'test-token-that-is-at-least-thirty-two-characters',
+      invoice: 'INV-123',
+      fileId: '1W40tOlCb09zW7oOmDOAfUZ2',
+      reference: 'DFSPLPO-2026000433'
+    });
+
+    const crossSite = await fetch(base + '/po-reference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site', Cookie: cookie },
+      body: JSON.stringify({
+        invoice: 'INV-123',
+        fileId: '1W40tOlCb09zW7oOmDOAfUZ2',
+        reference: 'DFSPLPO-2026000433'
+      })
+    });
+    assert.equal(crossSite.status, 403);
+    assert.equal(calls.length, 1);
+  } finally { app.close(); }
+});
+
+test('PO reference write-back reports when the writer is not configured', async () => {
+  const app = createApp({});
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  try {
+    assert.deepEqual(await (await fetch(base + '/po-reference/status')).json(), { configured: false, authenticated: false });
+    const response = await fetch(base + '/po-reference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        invoice: 'INV-123',
+        fileId: '1W40tOlCb09zW7oOmDOAfUZ2',
+        reference: 'DFSPLPO-2026000433'
+      })
+    });
+    assert.equal(response.status, 503);
+  } finally { app.close(); }
+});
+
+test('PO reference write-back requires a valid webhook URL and token pair', () => {
+  assert.throws(() => createApp({ PO_SHEET_WEBHOOK_URL: 'https://script.google.com/macros/s/deployment/exec' }));
+  assert.throws(() => createApp({
+    PO_SHEET_WEBHOOK_URL: 'https://example.com/macros/s/deployment/exec',
+    PO_SHEET_WEBHOOK_TOKEN: 'a-valid-token-string-longer-than-thirty-two-characters'
+  }));
+  assert.throws(() => createApp({
+    PO_SHEET_WEBHOOK_URL: 'https://script.google.com/macros/s/deployment/exec',
+    PO_SHEET_WEBHOOK_TOKEN: 'short'
+  }));
+});
+
 test('AI_BASE_URL normalization accepts full message endpoint URLs', async () => {
   const calls = [];
   const app = createApp({
