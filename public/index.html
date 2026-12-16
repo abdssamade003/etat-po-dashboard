@@ -564,9 +564,12 @@ body.page-rapport main>:not(#rapport-view){display:none!important}
 .rp-level-table tbody tr.rp-level-item td{min-width:110px;text-align:center}
 .rp-level-units{display:flex;flex-wrap:wrap;gap:6px}
 .rp-level-table td .rp-level-units{justify-content:center}
-.rp-level-unit{display:inline-flex;align-items:baseline;gap:5px;padding:4px 8px;border-radius:999px;background:rgba(127,127,127,.13);font-family:var(--font-mono,monospace);font-size:12px;font-variant-numeric:tabular-nums}
-.rp-level-unit b{color:var(--ink)}
-.rp-level-unit small,.rp-level-empty,.rp-level-note{color:var(--ink-dim);font-size:12px}
+.rp-level-values{display:flex;flex-direction:column;align-items:center;gap:4px}
+.rp-level-value{display:inline-flex;align-items:baseline;gap:6px;font-family:var(--font-mono,monospace);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rp-level-value small,.rp-level-empty,.rp-level-note{color:var(--ink-dim);font-size:11px}
+.rp-level-value b{color:var(--ink);font-size:16px;line-height:1.15}
+.rp-level-value.uncf small,.rp-level-value.uncf b{color:#ff5b62}
+:root[data-theme="light"] .rp-level-value.uncf small,:root[data-theme="light"] .rp-level-value.uncf b{color:#c62828}
 .rp-level-note{display:block;margin:10px 4px 0}
 .rp-table-scroll{overflow-x:auto;overscroll-behavior-inline:contain}
 .rp-rotation{width:100%;min-width:620px;border-collapse:collapse;text-align:center}
@@ -1240,10 +1243,14 @@ const CONSO_12M = {
 };
 
 /* Stock total disponible : somme des quantites de tous les magasins (feuille "disponibilte"). */
-function formatStockQuantity(value){
+const quantityNumberFormatter=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:20});
+function formatQuantity(value){
   if(value===null||value===undefined||value==='')return '—';
   const quantity=Number(value);
-  return Number.isFinite(quantity)?Math.trunc(quantity).toLocaleString('fr-FR'):'—';
+  return Number.isFinite(quantity)?quantityNumberFormatter.format(quantity):'—';
+}
+function formatStockQuantity(value){
+  return formatQuantity(value);
 }
 function partStockTotal(p){
   const list = (p && p.stocks) || [];
@@ -1257,7 +1264,7 @@ function partConso12m(ref){
 }
 function partKpiHTML(p, score){
   const stock = partStockTotal(p), conso = partConso12m(p.ref);
-  const fmt = n => n === null ? '—' : n.toLocaleString('fr-FR');
+  const fmt = formatQuantity;
   const stockCls = stock === null ? '' : stock === 0 ? ' is-zero' : (conso > 0 && stock < conso ? ' is-low' : ' is-ok');
   return '<span class="part-kpi">'
     + '<span class="kpi-cell"><small>Stock dispo</small><b class="kpi-stock' + stockCls + '">' + formatStockQuantity(stock) + '</b></span>'
@@ -1360,7 +1367,7 @@ function chooseGroup(group){state.review=false;clearTimeout(timer);state.catalog
 $('#catalogue-model').onchange=e=>{state.model=e.target.value;if(state.page==='Catalogue'&&!state.model)state.catalogueStage='models';state.offset=0;load();};
 $('#cross-catalogue').onchange=e=>{state.review=false;state.cross=e.target.checked;state.stockOnly=false;state.page='Recherche';state.model='';state.category='';state.offset=0;hideSuggestions();load();};
 let maintenanceRequest=0;
-async function showMaintenance(model){state.maintenanceModel=model;const request=++maintenanceRequest;$('#maintenance-content').innerHTML='<h2 id="maintenance-title">VIDANGE · '+esc(model)+'</h2><p role="status">Chargement des références…</p>';if(!$('#maintenance-dialog').open)$('#maintenance-dialog').showModal();try{const data=await api('maintenance?model='+encodeURIComponent(model));if(request!==maintenanceRequest)return;$('#maintenance-content').innerHTML=`<div class="maintenance-hero"><div><div class="eyebrow">FICHE VIDANGE</div><h2 id="maintenance-title">VIDANGE · ${esc(model)}</h2><p>${data.entries.length} références dans la fiche source</p></div><div class="maintenance-car">${imageFor(model)?`<img src="/vehicles/${imageFor(model)}" alt="${esc(model)}">`:`${icon(model==='BUS'?'bus':model.startsWith('CAPTAIN')||model==='U-VAN'?'truck':'car-front')}<span>${esc(model)}</span>`}</div></div><div data-sync-slot>${syncPill()}</div>${data.entries.length?data.entries.map(e=>`<section class="maintenance-item"><div class="maintenance-item-head"><div><strong class="result-ref">${esc(e.ref)}</strong><h3>${esc(e.name)}</h3></div><button data-copy="${esc(e.ref)}" aria-label="Copier la référence ${esc(e.ref)}">${icon('copy')}</button></div><div class="maintenance-applicability"><span class="applicability-label">Applicabilité</span><div class="applicability-chips" aria-label="Modèles compatibles">${e.models.map(m=>`<span class="applicability-chip">${esc(m)}</span>`).join('')}</div></div>${e.stockFound?`<p class="maintenance-total">Quantité totale : ${e.totals.length?e.totals.map(t=>'<strong>'+Number(t.quantity).toLocaleString('fr-FR')+'</strong> '+esc(t.unit)).join(' · '):'non renseignée'}${e.quantityIncomplete?' · quantités incomplètes':''}</p><details><summary>Disponibilité par dépôt (${e.stocks.length})</summary><div class="table-scroll"><table><thead><tr><th>Dépôt</th><th>Quantité</th><th>Unité</th><th>Emplacement</th></tr></thead><tbody>${e.stocks.map(s=>`<tr><td>${esc(s.warehouse)}</td><td>${s.quantity===null?'Non renseignée':Number(s.quantity).toLocaleString('fr-FR')}</td><td>${esc(s.unit)}</td><td>${esc(s.bin||'—')}</td></tr>`).join('')}</tbody></table></div></details>`:'<p class="stock-missing">Quantité non renseignée · Référence absente de disponibilte.</p>'}<details><summary>Source de la référence</summary><p>${esc(e.sourceLabel||data.sourceTab)} · ligne(s) ${e.sourceRows.join(', ')}</p><p>${esc(e.sourceName)}</p></details></section>`).join(''):'<div class="empty">Aucune référence VIDANGE pour ce modèle dans la feuille fournie.</div>'}`;icons();}catch(e){if(request===maintenanceRequest)$('#maintenance-content').innerHTML='<h2 id="maintenance-title">VIDANGE · '+esc(model)+'</h2><p>'+esc(e.message)+'</p><button data-vidange="'+esc(model)+'">Réessayer</button>';}}
+async function showMaintenance(model){state.maintenanceModel=model;const request=++maintenanceRequest;$('#maintenance-content').innerHTML='<h2 id="maintenance-title">VIDANGE · '+esc(model)+'</h2><p role="status">Chargement des références…</p>';if(!$('#maintenance-dialog').open)$('#maintenance-dialog').showModal();try{const data=await api('maintenance?model='+encodeURIComponent(model));if(request!==maintenanceRequest)return;$('#maintenance-content').innerHTML=`<div class="maintenance-hero"><div><div class="eyebrow">FICHE VIDANGE</div><h2 id="maintenance-title">VIDANGE · ${esc(model)}</h2><p>${data.entries.length} références dans la fiche source</p></div><div class="maintenance-car">${imageFor(model)?`<img src="/vehicles/${imageFor(model)}" alt="${esc(model)}">`:`${icon(model==='BUS'?'bus':model.startsWith('CAPTAIN')||model==='U-VAN'?'truck':'car-front')}<span>${esc(model)}</span>`}</div></div><div data-sync-slot>${syncPill()}</div>${data.entries.length?data.entries.map(e=>`<section class="maintenance-item"><div class="maintenance-item-head"><div><strong class="result-ref">${esc(e.ref)}</strong><h3>${esc(e.name)}</h3></div><button data-copy="${esc(e.ref)}" aria-label="Copier la référence ${esc(e.ref)}">${icon('copy')}</button></div><div class="maintenance-applicability"><span class="applicability-label">Applicabilité</span><div class="applicability-chips" aria-label="Modèles compatibles">${e.models.map(m=>`<span class="applicability-chip">${esc(m)}</span>`).join('')}</div></div>${e.stockFound?`<p class="maintenance-total">Quantité totale : ${e.totals.length?e.totals.map(t=>'<strong>'+formatQuantity(t.quantity)+'</strong> '+esc(t.unit)).join(' · '):'non renseignée'}${e.quantityIncomplete?' · quantités incomplètes':''}</p><details><summary>Disponibilité par dépôt (${e.stocks.length})</summary><div class="table-scroll"><table><thead><tr><th>Dépôt</th><th>Quantité</th><th>Unité</th><th>Emplacement</th></tr></thead><tbody>${e.stocks.map(s=>`<tr><td>${esc(s.warehouse)}</td><td>${s.quantity===null?'Non renseignée':formatQuantity(s.quantity)}</td><td>${esc(s.unit)}</td><td>${esc(s.bin||'—')}</td></tr>`).join('')}</tbody></table></div></details>`:'<p class="stock-missing">Quantité non renseignée · Référence absente de disponibilte.</p>'}<details><summary>Source de la référence</summary><p>${esc(e.sourceLabel||data.sourceTab)} · ligne(s) ${e.sourceRows.join(', ')}</p><p>${esc(e.sourceName)}</p></details></section>`).join(''):'<div class="empty">Aucune référence VIDANGE pour ce modèle dans la feuille fournie.</div>'}`;icons();}catch(e){if(request===maintenanceRequest)$('#maintenance-content').innerHTML='<h2 id="maintenance-title">VIDANGE · '+esc(model)+'</h2><p>'+esc(e.message)+'</p><button data-vidange="'+esc(model)+'">Réessayer</button>';}}
 function stockSummary(p){const units=new Map();let missing=false;for(const s of p.stocks){if(s.quantity===null){missing=true;continue;}const unit=s.unit||'unité non renseignée';units.set(unit,(units.get(unit)||0)+s.quantity);}return 'Stock : '+([...units].map(([u,q])=>formatStockQuantity(q)+' '+esc(u)).join(' · ')||'non renseigné')+(missing&&units.size?' · quantités incomplètes':'');}
 function rows(results){const saved=favorites();return results.map(r=>{const p=r.part;return `<div class="part-row has-kpi"><button class="part-symbol ref-copy" data-copy="${esc(p.ref)}" aria-label="Copier la référence ${esc(p.ref)}">${icon('copy')}</button><button class="part-title" data-part="${esc(p.ref)}"><strong class="result-ref">${esc(p.ref)}</strong>${esc(p.name)}<small>${esc(p.applications.join(' · ')||'Application non renseignée')}</small>${state.stockOnly?`<small class="result-stock">${stockSummary(p)}</small>`:''}</button>${typeof partKpiHTML==='function'?partKpiHTML(p,r.score):`<span class="part-category">${r.score==null?'':`Score ${(r.score*100).toFixed(0)} %`}</span>`}<button class="fav ${saved.has(p.ref)?'saved':''}" data-fav="${esc(p.ref)}" aria-label="${saved.has(p.ref)?'Retirer des':'Ajouter aux'} favoris : ${esc(p.name)}" aria-pressed="${saved.has(p.ref)}">${icon('heart')}</button></div>`}).join('');}
 function errorState(e){$('#parts').innerHTML=`<div class="empty">${esc(e.message)} <button id="retry">Réessayer</button></div>`;$('#count').textContent='';$('#parts').removeAttribute('aria-busy');}
@@ -1486,7 +1493,7 @@ const maintenanceOilLabel=(items,model)=>{
  const engineOil=oils.find(oil=>/huile\s+moteur/i.test(oil.name))||oils.find(oil=>/huile/i.test(oil.name)&&grade.test(oil.name));
  const match=(DF_VIDANGE_OIL_GRADE.get(DF_VIDANGE_MODEL(model))||engineOil?.name||'').match(grade);
  const type=match?`Huile moteur ${match[1].toUpperCase()}-${match[2]}`:"Type d'huile moteur non renseigné";
- const quantity=engineOil&&engineOil.quantity!==null&&Number.isFinite(Number(engineOil.quantity))?' · Qté à utiliser : '+Number(engineOil.quantity).toLocaleString('fr-FR',{maximumFractionDigits:2}):'';
+ const quantity=engineOil&&engineOil.quantity!==null&&Number.isFinite(Number(engineOil.quantity))?' · Qté à utiliser : '+formatQuantity(engineOil.quantity):'';
  return type+quantity;
 };
 const showMaintenanceBase=showMaintenance;
@@ -1510,7 +1517,7 @@ showMaintenance=async function(model){
    stocks.forEach(stock=>{if(stock.quantity!==null)totals.set(stock.unit,(totals.get(stock.unit)||0)+stock.quantity);});
    return{vehicle,name,ref,category,requiredQuantity,models:[vehicle],sourceRows:[index+1],stocks,totals:[...totals].map(([unit,quantity])=>({unit,quantity})),stockFound:stocks.length>0,quantityIncomplete:stocks.some(stock=>stock.quantity===null)};
   });
-  const formatRequired=value=>Number(value).toLocaleString('fr-FR',{maximumFractionDigits:2});
+  const formatRequired=formatQuantity;
   $('#maintenance-content').innerHTML=`<div class="maintenance-hero"><div><div class="eyebrow">FICHE VIDANGE</div><h2 id="maintenance-title">VIDANGE · ${esc(model)}</h2><p>${entries.length} références dans la fiche source</p></div><div class="maintenance-car">${imageFor(model)?`<img src="/vehicles/${imageFor(model)}" alt="${esc(model)}">`:`${icon(model==='BUS'?'bus':model.startsWith('CAPTAIN')||model==='U-VAN'?'truck':'car-front')}<span>${esc(model)}</span>`}</div></div><div data-sync-slot>${syncPill()}</div>${entries.map(entry=>`<section class="maintenance-item"><div class="maintenance-item-head"><div><strong class="result-ref">${esc(entry.ref)}</strong><h3>${esc(entry.name)}</h3></div><button data-copy="${esc(entry.ref)}" aria-label="Copier la référence ${esc(entry.ref)}">${icon('copy')}</button></div><p class="maintenance-requirement">${entry.category?`Catégorie : ${esc(entry.category)} · `:''}Quantité requise : ${formatRequired(entry.requiredQuantity)}</p><div class="maintenance-applicability"><span class="applicability-label">Modèle</span><div class="applicability-chips"><span class="applicability-chip">${esc(model)}</span></div></div>${entry.stockFound?`<p class="maintenance-total">Stock disponible : ${entry.totals.length?entry.totals.map(total=>'<strong>'+formatStockQuantity(total.quantity)+'</strong> '+esc(total.unit)).join(' · '):'non renseigné'}${entry.quantityIncomplete?' · quantités incomplètes':''}</p><details><summary>Disponibilité par dépôt (${entry.stocks.length})</summary><div class="table-scroll"><table><thead><tr><th>Dépôt</th><th>Quantité</th><th>Unité</th><th>Emplacement</th></tr></thead><tbody>${entry.stocks.map(stock=>`<tr><td>${esc(stock.warehouse)}</td><td>${formatStockQuantity(stock.quantity)}</td><td>${esc(stock.unit)}</td><td>${esc(stock.bin||'—')}</td></tr>`).join('')}</tbody></table></div></details>`:'<p class="stock-missing">Quantité de stock non renseignée · Référence absente de disponibilte.</p>'}</section>`).join('')}</div>`;
   const subtitle=$('#maintenance-content .maintenance-hero p');
   if(subtitle)subtitle.textContent=maintenanceOilLabel(entries,model);
@@ -2235,14 +2242,14 @@ async function rankCached(board,spot){
 
 /* ================= Libellés stock / consommation ================= */
 function stockBadge(r){
-  if(r.p.upcoming)return `<span class="epc-badge up">${r.p.unconfirmed?'À confirmer':'À venir'}${r.p.qty!=null?' · '+Number(r.p.qty).toLocaleString('fr-FR')+' pcs':''}</span>`;
+  if(r.p.upcoming)return `<span class="epc-badge up">${r.p.unconfirmed?'À confirmer':'À venir'}${r.p.qty!=null?' · '+formatQuantity(r.p.qty)+' pcs':''}</span>`;
   const s=r.stock;
   if(s==null||!r.p.stocks.length)return '<span class="epc-badge none">Non stocké</span>';
   if(s<=0)return '<span class="epc-badge zero">Rupture</span>';
-  if(r.conso>0&&s<r.conso/4)return `<span class="epc-badge low">Stock faible · ${s.toLocaleString('fr-FR')}</span>`;
-  return `<span class="epc-badge ok">Disponible · ${s.toLocaleString('fr-FR')}</span>`;
+  if(r.conso>0&&s<r.conso/4)return `<span class="epc-badge low">Stock faible · ${formatQuantity(s)}</span>`;
+  return `<span class="epc-badge ok">Disponible · ${formatQuantity(s)}</span>`;
 }
-function consoLevel(c){const lvl=c>=50?['Élevée','hi']:c>=10?['Moyenne','mid']:c>=1?['Faible','lo']:['Aucune','no'];return `<span class="epc-conso ${lvl[1]}" title="Consommation sur 12 mois">${lvl[0]}${c?' · '+c.toLocaleString('fr-FR')+'/an':''}</span>`;}
+function consoLevel(c){const lvl=c>=50?['Élevée','hi']:c>=10?['Moyenne','mid']:c>=1?['Faible','lo']:['Aucune','no'];return `<span class="epc-conso ${lvl[1]}" title="Consommation sur 12 mois">${lvl[0]}${c?' · '+formatQuantity(c)+'/an':''}</span>`;}
 const modelsTxt=p=>(p.applications.length?p.applications.map(a=>'DONGFENG '+a).join(' · '):'Applicabilité à confirmer');
 
 /* ================= Images : masques, calques, vignettes ================= */
@@ -2592,7 +2599,7 @@ const LUBRICANT_REFS=new Set(['HUILE','TEXACO ATF','TEXACO-02','TEXACO-03','TEXA
 const BATTERY_REFS=new Set(['147789-L','3703010-L','7905166-L','7905178-L']);
 const OIL_REFS=new Set(['TEXACO ATF','TEXACO-004','TEXACO-02','TEXACO-03','TEXACO-04','TEXACO-1','TEXACO-10','TEXACO-20','TEXACO-DOT','TEXACO-DOT4','SHE000B','SHE00A','SHE00ATF','SHE010','SHE0600','SHE10']);
 const fmt=n=>n==null||!isFinite(n)?'—':Math.round(n).toLocaleString('fr-FR');
-const fmt1=n=>n==null||!isFinite(n)?'—':n.toLocaleString('fr-FR',{maximumFractionDigits:1,minimumFractionDigits:1});
+const fmt1=formatQuantity;
 const pct=n=>n==null||!isFinite(n)?'—':(n*100).toLocaleString('fr-FR',{maximumFractionDigits:1})+' %';
 const conso=r=>typeof partConso12m==='function'?partConso12m(r):0;
 const grp=r=>(r?.applications||r?.apps||[]).some(a=>VP.includes(a))?'VP':'VUL';
@@ -2636,19 +2643,24 @@ async function compute(){
   if(headerIndex<0)throw Error('En-têtes LOCATION / ITEM / QTY introuvables dans disponibilte.');
   const header=rows[headerIndex].map(x=>String(x||'').trim());
   const col=name=>header.indexOf(name);
-  const required=['LOCATION','ITEM','ITEM_UOM_CODE','QTY','VAL','DT_LAST_MOV'];
+  const required=['LOCATION','ITEM','ITEM_UOM_CODE','QTY','UNCF_QTY','VAL','DT_LAST_MOV'];
   const missing=required.filter(name=>col(name)<0);
   if(missing.length)throw Error('Colonnes manquantes dans disponibilte : '+missing.join(', ')+'.');
   const asOf=sourceDate(rows)|| (state.metadata?.stockSourceDate?new Date(state.metadata.stockSourceDate+'T12:00:00'):null);
   if(!asOf||Number.isNaN(+asOf))throw Error('Date de l’instantané introuvable dans disponibilte.');
   const apps=new Map(catalogue.records.map(r=>[refKey(r.ref),r]));
   const records=new Map(),levelRecords=new Map();
-  const addStockRow=(target,location,ref,unit,quantity,value,moved)=>{
-    const item=target.get(ref)||{ref,apps:apps.get(ref)?.applications||[],name:apps.get(ref)?.name||'',qtyByUnit:new Map(),qtyByLocation:new Map(),valueByLocation:new Map(),value:0,lastMovement:null};
+  const addStockRow=(target,location,ref,unit,quantity,value,moved,uncfQuantity=null)=>{
+    const item=target.get(ref)||{ref,apps:apps.get(ref)?.applications||[],name:apps.get(ref)?.name||'',qtyByUnit:new Map(),qtyByLocation:new Map(),uncfQtyByLocation:new Map(),valueByLocation:new Map(),value:0,lastMovement:null};
     item.qtyByUnit.set(unit,(item.qtyByUnit.get(unit)||0)+quantity);
     const locationUnits=item.qtyByLocation.get(location)||new Map();
     locationUnits.set(unit,(locationUnits.get(unit)||0)+quantity);
     item.qtyByLocation.set(location,locationUnits);
+    if(uncfQuantity!==null){
+      const locationUncf=item.uncfQtyByLocation.get(location)||new Map();
+      locationUncf.set(unit,(locationUncf.get(unit)||0)+uncfQuantity);
+      item.uncfQtyByLocation.set(location,locationUncf);
+    }
     item.valueByLocation.set(location,(item.valueByLocation.get(location)||0)+value);
     item.value+=value;
     if(moved&&(!item.lastMovement||moved>item.lastMovement))item.lastMovement=moved;
@@ -2666,7 +2678,11 @@ async function compute(){
     const unit=String(row[col('ITEM_UOM_CODE')]||'').trim().toUpperCase();
     const moved=sheetDate(row[col('DT_LAST_MOV')]);
     if(REPORT_LOCS.has(location))addStockRow(records,location,ref,unit,quantity,value,moved);
-    if(LEVEL_LOC_SET.has(location)&&isLevelRef)addStockRow(levelRecords,location,ref,unit,quantity,value,moved);
+    if(LEVEL_LOC_SET.has(location)&&isLevelRef){
+      const uncfQuantity=sheetNumber(row[col('UNCF_QTY')]);
+      if(uncfQuantity===null)throw Error('UNCF_QTY invalide pour la référence '+ref+' ('+location+').');
+      addStockRow(levelRecords,location,ref,unit,quantity,value,moved,uncfQuantity);
+    }
   }
   const items=[...records.values()].map(item=>{
     item.pcs=Math.max(0,item.qtyByUnit.get('PCS')||0);
@@ -2850,11 +2866,17 @@ async function render(){
     const exportButton=(key,label)=>`<button type="button" class="rp-export" data-export="${key}" aria-label="Télécharger les détails de ${label} au format Excel XLSX" title="Télécharger au format Excel"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="3" width="20" height="26" rx="2" fill="#107c41"/><path d="M14 9h11M14 14h11M14 19h11M14 24h11M19.5 8v17" stroke="#fff" stroke-opacity=".7" stroke-width="1"/><rect x="2" y="8" width="15" height="16" rx="2" fill="#185c37"/><path d="m6 12 7 8m0-8-7 8" stroke="#fff" stroke-linecap="round" stroke-width="2"/></svg></button>`;
     const vpValue=(vehicleValue,formatter=fmt)=>`<small class="rp-vp">VP : ${formatter(vehicleValue)}</small>`;
     const storeChart=(title,key,formatter,exportKey)=>`<article class="rp-card rp-store-card"><div class="rp-store-head"><h3>${title}</h3>${exportButton(exportKey,title)}</div><div class="rp-store-bars">${storeStats.slice().sort((a,b)=>b[key]-a[key]).map(item=>{const maximum=Math.max(1,...storeStats.map(store=>store[key]));const width=Math.max(0,Math.min(100,item[key]/maximum*100));return `<div class="rp-store-row"><span class="rp-store-name">${esc(item.location)}</span><div class="rp-store-track" role="progressbar" aria-label="${esc(title)} ${esc(item.location)}" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${item[key]}"><i style="width:${width}%"></i></div><b class="rp-store-value">${formatter(item[key])}</b></div>`;}).join('')}</div></article>`;
-    const levelUnits=(ref,location)=>{
-      const units=siteLevels.records.get(ref)?.qtyByLocation.get(location);
-      return units?.size?[...units].sort(([a],[b])=>a.localeCompare(b)).map(([unit,quantity])=>`<span class="rp-level-unit"><b>${fmt1(quantity)}</b><small>${esc(unit||'Unité inconnue')}</small></span>`).join(''):'<span class="rp-level-empty">—</span>';
+    const levelQuantities=(ref,location)=>{
+      const item=siteLevels.records.get(ref);
+      const quantities=item?.qtyByLocation.get(location);
+      const uncfQuantities=item?.uncfQtyByLocation.get(location);
+      return quantities?.size?[...quantities].sort(([a],[b])=>a.localeCompare(b)).map(([unit,quantity])=>{
+        const uncfQuantity=uncfQuantities?.get(unit);
+        const uncfMarkup=uncfQuantity===0?'':`<span class="rp-level-value uncf"><small>UNCF_QTY</small><b>${uncfQuantity===undefined?'—':fmt1(uncfQuantity)}</b></span>`;
+        return `<span class="rp-level-values"><span class="rp-level-value"><b>${fmt1(quantity)}</b></span>${uncfMarkup}</span>`;
+      }).join(''):'<span class="rp-level-empty">—</span>';
     };
-    const levelRows=(title,refs)=>`<tr class="rp-level-group"><th scope="rowgroup" colspan="${siteLevels.locations.length+1}">${title}</th></tr>${refs.map(ref=>`<tr class="rp-level-item"><th scope="row">${esc(ref)}</th>${siteLevels.locations.map(location=>`<td><div class="rp-level-units">${levelUnits(ref,location)}</div></td>`).join('')}</tr>`).join('')}`;
+    const levelRows=(title,refs)=>`<tr class="rp-level-group"><th scope="rowgroup" colspan="${siteLevels.locations.length+1}">${title}</th></tr>${refs.map(ref=>`<tr class="rp-level-item"><th scope="row">${esc(ref)}</th>${siteLevels.locations.map(location=>`<td><div class="rp-level-units">${levelQuantities(ref,location)}</div></td>`).join('')}</tr>`).join('')}`;
     const variationMarkup=`<small class="rp-variation positive">+3M MAD</small><small class="rp-period-note">(sept26)</small>`;
     const deadWidth=total.deadRate==null?0:Math.max(0,Math.min(100,total.deadRate*100));
     const rotation=[total.refs,...total.rotation.map(list=>list.length)];
@@ -2867,7 +2889,7 @@ async function render(){
 </header>
 <section class="rp-kpis rp-new-kpis" aria-label="Indicateurs principaux">
  <article class="rp-card rp-kpi"><span>Total réf</span>${exportButton('refs','Total références')}<b>${fmt(total.refs)} <span class="rp-ref-unit">réf</span></b><small class="rp-vp">VP : ${fmt(total.vpRefs)}</small><small>VUL : ${fmt(total.refs-total.vpRefs)}</small><small class="rp-formula">Formule : VP + VUL</small></article>
- <article class="rp-card rp-kpi"><span>Total PCS</span>${exportButton('pcs','Total PCS')}<b>${fmt(total.pcs)} <span class="rp-ref-unit">PCS</span></b>${vpValue(total.vpPcs)}<small>VUL : ${fmt(total.pcs-total.vpPcs)}</small><small class="rp-formula">Formule : Σ QTY</small></article>
+ <article class="rp-card rp-kpi"><span>Total PCS</span>${exportButton('pcs','Total PCS')}<b>${formatQuantity(total.pcs)} <span class="rp-ref-unit">PCS</span></b>${vpValue(total.vpPcs,formatQuantity)}<small>VUL : ${formatQuantity(total.pcs-total.vpPcs)}</small><small class="rp-formula">Formule : Σ QTY</small></article>
  <article class="rp-card rp-kpi"><span>Critical Items – Couverture &lt; 1 mois </span>${exportButton('covered','références couvertes')}<b>${fmt(total.coveredRefs)} <span class="rp-ref-unit">réf</span></b><small class="rp-vp">VP : ${fmt(total.coveredVPRefs)}</small><small>VUL : ${fmt(total.coveredVULRefs)}</small><small class="rp-formula">Formule : stock PCS ÷ consommation mensuelle &lt; 1</small></article>
  <article class="rp-card rp-kpi"><span>Valeur du stock</span><div class="rp-value-line"><b>${money(total.value)}</b>${variationMarkup}</div>${vpValue(total.vpValue,money)}<small>VUL : ${money(total.value-total.vpValue)}</small><small class="rp-formula">Formule : Σ (QTY × COST)</small></article>
 </section>
@@ -2879,7 +2901,7 @@ async function render(){
 <section class="rp-card rp-dead" aria-labelledby="rp-dead-title">
  <div class="rp-dead-copy"><h2 id="rp-dead-title">Taux de stock mort (VUL) ${exportButton('dead','stock mort VUL')}</h2><div class="rp-dead-value"><strong>${pct(total.deadRate)}</strong></div>
  <p>${fmt(total.deadRefs)} réf. VUL sans mouvement en 12 mois</p>
- <p>${fmt(total.deadPcs)} pcs VUL</p></div>
+ <p>${formatQuantity(total.deadPcs)} pcs VUL</p></div>
  <div class="rp-progress" role="progressbar" aria-label="Taux de stock mort VUL par références VUL en stock" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${deadWidth}" aria-valuetext="${esc(pct(total.deadRate))}">
   <span style="width:${deadWidth}%"></span></div>
  <small class="rp-dead-note rp-formula">Formule : (références sans mouvement ÷ références VUL disponibles) × 100.</small>
@@ -2890,7 +2912,7 @@ async function render(){
   <table class="rp-level-table"><thead><tr><th scope="col">Référence</th>${siteLevels.locations.map(location=>`<th scope="col">${esc(location)}</th>`).join('')}</tr></thead>
   <tbody>${levelRows('Lubrifiants',siteLevels.lubricants)}${levelRows('Batteries',siteLevels.batteries)}</tbody></table>
  </div>
- <small class="rp-level-note">Les quantités restent séparées par unité d’origine. Lubrifiants : HUILE, TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905166-L, 7905178-L.</small>
+ <small class="rp-level-note">La quantité est affichée sans unité; UNCF_QTY apparaît en rouge. Lubrifiants : HUILE, TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905166-L, 7905178-L.</small>
 </section>
 <section class="rp-section" aria-labelledby="rp-rotation-title">
  <h2 id="rp-rotation-title">Stock dispo VUL / VP — références avec mouvement récent</h2>
@@ -2954,7 +2976,7 @@ async function render(){
 <ol class="crit-list">${shown.map(x=>`<li><button type="button" class="crit-item" data-part="${esc(x.ref)}" title="${esc(x.name)} · ${esc(x.models.join(', ')||'application non renseignée')}">
 <span class="crit-dot ${x.stock<=0?'out':'low'}" aria-hidden="true"></span>
 <span class="crit-main"><b>${esc(x.ref)}</b><small>${esc(x.name)}</small></span>
-<span class="crit-kpi"><em class="${x.stock<=0?'out':'low'}">${x.stock<=0?'Rupture':x.cover.toLocaleString('fr-FR',{maximumFractionDigits:1})+' mois'}</em><small>stock ${fmt(x.stock)} · ${fmt(x.cz)}/an</small></span></button></li>`).join('')||'<li class="crit-none">Aucune pièce critique 🎉</li>'}</ol>
+<span class="crit-kpi"><em class="${x.stock<=0?'out':'low'}">${x.stock<=0?'Rupture':x.cover.toLocaleString('fr-FR',{maximumFractionDigits:1})+' mois'}</em><small>stock ${formatQuantity(x.stock)} · ${formatQuantity(x.cz)}/an</small></span></button></li>`).join('')||'<li class="crit-none">Aucune pièce critique 🎉</li>'}</ol>
 ${list.length>7?`<button type="button" class="crit-more" data-crit-more>${C.all?'Réduire':'Voir les '+Math.min(30,list.length)+' premières'}</button>`:''}`;
     p.querySelectorAll('[data-crit-g]').forEach(b=>b.onclick=()=>{C.group=b.dataset.critG;render();});
     const m=p.querySelector('[data-crit-more]');if(m)m.onclick=()=>{C.all=!C.all;render();};
@@ -3148,7 +3170,7 @@ async function submit(query){
 
    ai.parts.forEach(part=>{const button=document.createElement('button');button.type='button';button.className='chat-result';const ref=document.createElement('b');ref.textContent=part.ref;const name=document.createElement('span');name.textContent=part.name;const info=document.createElement('small');
     const english=window.dfI18n?.language==='en';
-    const stock=(part.stocks||[]).slice(0,4).map(row=>`${row.warehouse||'—'}: ${row.quantity===null?'—':Number(row.quantity).toLocaleString(english?'en-GB':'fr-FR')} ${row.unit||''}`).join(' · ');
+    const stock=(part.stocks||[]).slice(0,4).map(row=>`${row.warehouse||'—'}: ${formatQuantity(row.quantity)} ${row.unit||''}`).join(' · ');
     info.textContent=(part.applications||[]).join(' · ')+(stock?' | '+stock:english?' | Stock unknown':' | Stock non renseigné');
     const open=document.createElement('small');open.textContent=english?'Open full part record ↗':'Ouvrir la fiche pièce complète ↗';
     button.append(ref,name,info,open);button.addEventListener('click',()=>detail(part.ref));reply.append(button);});
