@@ -553,6 +553,18 @@ body.page-rapport main>:not(#rapport-view){display:none!important}
 .rp-dead-note{color:var(--ink-dim);font-size:12px}
 .rp-section{margin:20px 0}
 .rp-class-pending{text-align:center;color:var(--ink-dim);font-size:13px}
+.rp-level-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.rp-level-card{padding:18px 22px}
+.rp-level-card h3{margin:0 0 10px;text-align:center;font-size:14px;letter-spacing:.05em;text-transform:uppercase}
+.rp-level-list{display:flex;flex-direction:column}
+.rp-level-row{display:grid;grid-template-columns:82px minmax(0,1fr);align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--glass-border)}
+.rp-level-row:last-child{border-bottom:0}
+.rp-level-row>strong{text-align:right;color:var(--ink-dim);font-size:13px}
+.rp-level-units{display:flex;flex-wrap:wrap;gap:6px}
+.rp-level-unit{display:inline-flex;align-items:baseline;gap:5px;padding:4px 8px;border-radius:999px;background:rgba(127,127,127,.13);font-family:var(--font-mono,monospace);font-size:12px;font-variant-numeric:tabular-nums}
+.rp-level-unit b{color:var(--ink)}
+.rp-level-unit small,.rp-level-empty,.rp-level-note{color:var(--ink-dim);font-size:12px}
+.rp-level-note{display:block;margin:10px 4px 0}
 .rp-table-scroll{overflow-x:auto;overscroll-behavior-inline:contain}
 .rp-rotation{width:100%;min-width:620px;border-collapse:collapse;text-align:center}
 .rp-rotation th{padding:4px 12px 14px;color:var(--ink-dim);font-size:12px;font-weight:650}
@@ -561,6 +573,7 @@ body.page-rapport main>:not(#rapport-view){display:none!important}
 .rp-rotation td small{margin-top:5px}
 .rp-rotation td .rp-export{margin-top:8px}
 @media(max-width:900px){.rp-new-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.rp-level-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.rp-report-head{align-items:flex-start;flex-direction:column}.rp-new-kpis{grid-template-columns:1fr}.rp-new-kpis .rp-kpi>b{font-size:28px}.rp-dead{padding:18px}.rp-rotation{min-width:580px}}
 @media(prefers-reduced-motion:reduce){.rp-progress span{transition:none}}
 /* Fiche pièce : croix hors de la fenêtre, remplacement sous la réf., applications en boutons verre */
@@ -2571,6 +2584,10 @@ if(typeof renderUpcoming==='function'){const baseU=renderUpcoming;renderUpcoming
 'use strict';
 const VP=['SHINE 1.5','SHINE MAX','MAGE HEV','HUGE HEV','BOX','BOX EV'];
 const REPORT_LOCS=new Set(['CWSPDF','SPDF','SPDFAG','SPDFTG','SPDFMK','SPDFAS']);
+const LEVEL_LOCS=['SPDF','SPDFAS','SPDFAG','SPDFTG','SPDFMK','SPDFLI'];
+const LEVEL_LOC_SET=new Set(LEVEL_LOCS);
+const LUBRICANT_REFS=new Set(['HUILE','TEXACO ATF','TEXACO-02','TEXACO-03','TEXACO-04','TEXACO-1','TEXACO-10','TEXACO-20']);
+const BATTERY_REFS=new Set(['147789-L','3703010-L','7905166-L','7905178-L']);
 const OIL_REFS=new Set(['TEXACO ATF','TEXACO-004','TEXACO-02','TEXACO-03','TEXACO-04','TEXACO-1','TEXACO-10','TEXACO-20','TEXACO-DOT','TEXACO-DOT4','SHE000B','SHE00A','SHE00ATF','SHE010','SHE0600','SHE10']);
 const fmt=n=>n==null||!isFinite(n)?'—':Math.round(n).toLocaleString('fr-FR');
 const fmt1=n=>n==null||!isFinite(n)?'—':n.toLocaleString('fr-FR',{maximumFractionDigits:1,minimumFractionDigits:1});
@@ -2623,25 +2640,31 @@ async function compute(){
   const asOf=sourceDate(rows)|| (state.metadata?.stockSourceDate?new Date(state.metadata.stockSourceDate+'T12:00:00'):null);
   if(!asOf||Number.isNaN(+asOf))throw Error('Date de l’instantané introuvable dans disponibilte.');
   const apps=new Map(catalogue.records.map(r=>[refKey(r.ref),r]));
-  const records=new Map();
-  for(const row of rows.slice(headerIndex+1)){
-    const location=String(row[col('LOCATION')]||'').trim().toUpperCase();
-    if(!REPORT_LOCS.has(location))continue;
-    const ref=refKey(row[col('ITEM')]);
-    if(!ref)continue;
-    const quantity=sheetNumber(row[col('QTY')]),value=sheetNumber(row[col('VAL')]);
-    if(quantity===null||value===null)throw Error('Quantité ou valeur invalide pour la référence '+ref+' ('+location+').');
-    const unit=String(row[col('ITEM_UOM_CODE')]||'').trim().toUpperCase();
-    const item=records.get(ref)||{ref,apps:apps.get(ref)?.applications||[],name:apps.get(ref)?.name||'',qtyByUnit:new Map(),qtyByLocation:new Map(),valueByLocation:new Map(),value:0,lastMovement:null};
+  const records=new Map(),levelRecords=new Map();
+  const addStockRow=(target,location,ref,unit,quantity,value,moved)=>{
+    const item=target.get(ref)||{ref,apps:apps.get(ref)?.applications||[],name:apps.get(ref)?.name||'',qtyByUnit:new Map(),qtyByLocation:new Map(),valueByLocation:new Map(),value:0,lastMovement:null};
     item.qtyByUnit.set(unit,(item.qtyByUnit.get(unit)||0)+quantity);
     const locationUnits=item.qtyByLocation.get(location)||new Map();
     locationUnits.set(unit,(locationUnits.get(unit)||0)+quantity);
     item.qtyByLocation.set(location,locationUnits);
     item.valueByLocation.set(location,(item.valueByLocation.get(location)||0)+value);
     item.value+=value;
-    const moved=sheetDate(row[col('DT_LAST_MOV')]);
     if(moved&&(!item.lastMovement||moved>item.lastMovement))item.lastMovement=moved;
-    records.set(ref,item);
+    target.set(ref,item);
+  };
+  for(const row of rows.slice(headerIndex+1)){
+    const location=String(row[col('LOCATION')]||'').trim().toUpperCase();
+    if(!REPORT_LOCS.has(location)&&!LEVEL_LOC_SET.has(location))continue;
+    const ref=refKey(row[col('ITEM')]);
+    if(!ref)continue;
+    const isLevelRef=LUBRICANT_REFS.has(ref)||BATTERY_REFS.has(ref);
+    if(!REPORT_LOCS.has(location)&&!isLevelRef)continue;
+    const quantity=sheetNumber(row[col('QTY')]),value=sheetNumber(row[col('VAL')]);
+    if(quantity===null||value===null)throw Error('Quantité ou valeur invalide pour la référence '+ref+' ('+location+').');
+    const unit=String(row[col('ITEM_UOM_CODE')]||'').trim().toUpperCase();
+    const moved=sheetDate(row[col('DT_LAST_MOV')]);
+    if(REPORT_LOCS.has(location))addStockRow(records,location,ref,unit,quantity,value,moved);
+    if(LEVEL_LOC_SET.has(location)&&isLevelRef)addStockRow(levelRecords,location,ref,unit,quantity,value,moved);
   }
   const items=[...records.values()].map(item=>{
     item.pcs=Math.max(0,item.qtyByUnit.get('PCS')||0);
@@ -2700,6 +2723,16 @@ async function compute(){
       active
     };
   });
+  const siteLevels=LEVEL_LOCS.map(location=>{
+    const levels={location,lubricants:new Map(),batteries:new Map()};
+    for(const item of levelRecords.values()){
+      const units=item.qtyByLocation.get(location);
+      if(!units)continue;
+      const target=LUBRICANT_REFS.has(item.ref)?levels.lubricants:levels.batteries;
+      for(const [unit,quantity] of units)target.set(unit,(target.get(unit)||0)+quantity);
+    }
+    return levels;
+  });
   const vulStock=available.filter(item=>item.group==='VUL');
   const vulMoved12m=rotationItems.filter(item=>item.group==='VUL'&&[...item.moved.keys()].some(distance=>distance<12)).length;
   const deadVUL=vulStock.filter(item=>!movement12m.has(item.ref));
@@ -2730,7 +2763,7 @@ async function compute(){
   exports.storeValue={fileKey:'valeur-stock-magasins',sheet:'Valeur stock magasins',headers:storeHeaders,rows:storeExportRows(store=>items.filter(item=>item.valueByLocation.has(store.location)))};
   exports.storeRefs={fileKey:'refs-magasins',sheet:'Références magasins',headers:storeHeaders,rows:storeExportRows(store=>store.stocked)};
   exports.storeActive={fileKey:'refs-vivantes-12m-magasins',sheet:'Réfs vivantes 12M',headers:storeHeaders,rows:storeExportRows(store=>store.active)};
-  return {total,asOf,exports,rotationDescription,storeStats};
+  return {total,asOf,exports,rotationDescription,storeStats,siteLevels};
 }
 
 /* ---------------- vue ---------------- */
@@ -2814,11 +2847,13 @@ async function render(){
   if(busy)return;busy=true;
   try{
     if(!v.dataset.ready)v.innerHTML='<p class="rp-loading" role="status">Calcul du rapport…</p>';
-    const {total,asOf,exports,rotationDescription,storeStats}=await compute();
+    const {total,asOf,exports,rotationDescription,storeStats,siteLevels}=await compute();
     exportData={...exports,asOf};
     const exportButton=(key,label)=>`<button type="button" class="rp-export" data-export="${key}" aria-label="Télécharger les détails de ${label} au format Excel XLSX" title="Télécharger au format Excel"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="3" width="20" height="26" rx="2" fill="#107c41"/><path d="M14 9h11M14 14h11M14 19h11M14 24h11M19.5 8v17" stroke="#fff" stroke-opacity=".7" stroke-width="1"/><rect x="2" y="8" width="15" height="16" rx="2" fill="#185c37"/><path d="m6 12 7 8m0-8-7 8" stroke="#fff" stroke-linecap="round" stroke-width="2"/></svg></button>`;
     const vpValue=(vehicleValue,formatter=fmt)=>`<small class="rp-vp">VP : ${formatter(vehicleValue)}</small>`;
     const storeChart=(title,key,formatter,exportKey)=>`<article class="rp-card rp-store-card"><div class="rp-store-head"><h3>${title}</h3>${exportButton(exportKey,title)}</div><div class="rp-store-bars">${storeStats.slice().sort((a,b)=>b[key]-a[key]).map(item=>{const maximum=Math.max(1,...storeStats.map(store=>store[key]));const width=Math.max(0,Math.min(100,item[key]/maximum*100));return `<div class="rp-store-row"><span class="rp-store-name">${esc(item.location)}</span><div class="rp-store-track" role="progressbar" aria-label="${esc(title)} ${esc(item.location)}" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${item[key]}"><i style="width:${width}%"></i></div><b class="rp-store-value">${formatter(item[key])}</b></div>`;}).join('')}</div></article>`;
+    const levelUnits=units=>units.size?[...units].sort(([a],[b])=>a.localeCompare(b)).map(([unit,quantity])=>`<span class="rp-level-unit"><b>${fmt1(quantity)}</b><small>${esc(unit||'Unité inconnue')}</small></span>`).join(''):'<span class="rp-level-empty">Aucun stock enregistré</span>';
+    const levelCard=(title,key)=>`<article class="rp-card rp-level-card"><h3>${title}</h3><div class="rp-level-list">${siteLevels.map(site=>`<div class="rp-level-row"><strong>${esc(site.location)}</strong><div class="rp-level-units">${levelUnits(site[key])}</div></div>`).join('')}</div></article>`;
     const variationMarkup=`<small class="rp-variation positive">+3M MAD</small><small class="rp-period-note">(sept26)</small>`;
     const deadWidth=total.deadRate==null?0:Math.max(0,Math.min(100,total.deadRate*100));
     const rotation=[total.refs,...total.rotation.map(list=>list.length)];
@@ -2848,9 +2883,10 @@ async function render(){
   <span style="width:${deadWidth}%"></span></div>
  <small class="rp-dead-note rp-formula">Formule : (références sans mouvement ÷ références VUL disponibles) × 100.</small>
 </section>
-<section class="rp-section" aria-labelledby="rp-class-title">
- <h2 id="rp-class-title">Répartition par classe</h2>
- <div class="rp-card rp-class-pending" role="status">Répartition masquée jusqu’à la définition des seuils ABC/D.</div>
+<section class="rp-section" aria-labelledby="rp-level-title">
+ <h2 id="rp-level-title">Lubrifiants et batteries — quantités par site</h2>
+ <div class="rp-level-grid">${levelCard('Lubrifiants','lubricants')}${levelCard('Batteries','batteries')}</div>
+ <small class="rp-level-note">Les quantités restent séparées par unité d’origine. Lubrifiants : HUILE, TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905166-L, 7905178-L.</small>
 </section>
 <section class="rp-section" aria-labelledby="rp-rotation-title">
  <h2 id="rp-rotation-title">Stock dispo VUL / VP — références avec mouvement récent</h2>

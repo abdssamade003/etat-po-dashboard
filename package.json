@@ -2,6 +2,6 @@
   "name": "dongfeng-parts-assistant",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node server.mjs", "test": "node --test server.test.mjs ocr-reference.test.mjs po-reference-ocr.test.mjs" },
+  "scripts": { "start": "node server.mjs", "test": "node --test server.test.mjs ocr-reference.test.mjs po-reference-ocr.test.mjs report-stock-levels.test.mjs" },
   "engines": { "node": ">=22" }
 }
