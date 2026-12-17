@@ -563,6 +563,7 @@ body.page-rapport main>:not(#rapport-view){display:none!important}
 .rp-level-table tbody tr:last-child th,.rp-level-table tbody tr:last-child td{border-bottom:0}
 .rp-level-table tbody tr.rp-level-group th{padding-top:16px;padding-bottom:8px;color:var(--accent);font-size:12px;letter-spacing:.07em;text-transform:uppercase}
 .rp-level-table tbody tr.rp-level-item th{min-width:150px;font-family:var(--font-mono,monospace);font-size:12px}
+.rp-level-table tbody tr.rp-level-item .rp-level-designation{min-width:145px;text-align:left;color:var(--ink-dim);font-size:12px;white-space:nowrap}
 .rp-level-table tbody tr.rp-level-item td{min-width:110px;text-align:center}
 .rp-level-units{display:flex;flex-wrap:wrap;gap:6px}
 .rp-level-table td .rp-level-units{justify-content:center}
@@ -2597,8 +2598,21 @@ const VP=['SHINE 1.5','SHINE MAX','MAGE HEV','HUGE HEV','BOX','BOX EV'];
 const REPORT_LOCS=new Set(['CWSPDF','SPDF','SPDFAG','SPDFTG','SPDFMK','SPDFAS']);
 const LEVEL_LOCS=['SPDF','SPDFAS','SPDFAG','SPDFTG','SPDFMK','SPDFLI'];
 const LEVEL_LOC_SET=new Set(LEVEL_LOCS);
-const LUBRICANT_REFS=new Set(['HUILE','TEXACO ATF','TEXACO-02','TEXACO-03','TEXACO-04','TEXACO-1','TEXACO-10','TEXACO-20']);
-const BATTERY_REFS=new Set(['147789-L','3703010-L','7905166-L','7905178-L']);
+const LUBRICANT_REFS=new Set(['TEXACO ATF','TEXACO-02','TEXACO-03','TEXACO-04','TEXACO-1','TEXACO-10','TEXACO-20']);
+const BATTERY_REFS=new Set(['147789-L','3703010-L','7905160-L','7905166-L','7905178-L']);
+const LEVEL_DESIGNATIONS={
+  'TEXACO-02':'5W30',
+  'TEXACO-03':'10W40',
+  'TEXACO-04':'0W20',
+  'TEXACO-1':'15W40',
+  'TEXACO-10':'Multigear R',
+  'TEXACO-20':'GEAR OIL GL-5',
+  '147789-L':'L6',
+  '3703010-L':'L5 100AH 12V',
+  '7905160-L':'L5 100AH',
+  '7905166-L':'L1 12V 44Ah 360A',
+  '7905178-L':'L2 12V 60 AH 510A'
+};
 const OIL_REFS=new Set(['TEXACO ATF','TEXACO-004','TEXACO-02','TEXACO-03','TEXACO-04','TEXACO-1','TEXACO-10','TEXACO-20','TEXACO-DOT','TEXACO-DOT4','SHE000B','SHE00A','SHE00ATF','SHE010','SHE0600','SHE10']);
 const fmt=n=>n==null||!isFinite(n)?'—':Math.round(n).toLocaleString('fr-FR');
 const fmt1=formatQuantity;
@@ -2781,7 +2795,7 @@ async function compute(){
   };
   const levelExportRow=(category,ref)=>{
     const item=levelRecords.get(ref);
-    return [category,ref,...LEVEL_LOCS.flatMap(location=>[
+    return [category,ref,LEVEL_DESIGNATIONS[ref]||'—',...LEVEL_LOCS.flatMap(location=>[
       exportLevelValues(item?.qtyByLocation,location),
       exportLevelValues(item?.uncfQtyByLocation,location,true)
     ])];
@@ -2789,7 +2803,7 @@ async function compute(){
   exports.siteLevels={
     fileKey:'lubrifiants-batteries-sites',
     sheet:'Lubrifiants et batteries',
-    headers:['Catégorie','Référence',...LEVEL_LOCS.flatMap(location=>[`${location} QTY`,`${location} UNCF_QTY`])],
+    headers:['Catégorie','Référence','Désignation',...LEVEL_LOCS.flatMap(location=>[`${location} QTY`,`${location} UNCF_QTY`])],
     rows:[
       ...siteLevels.lubricants.map(ref=>levelExportRow('Lubrifiants',ref)),
       ...siteLevels.batteries.map(ref=>levelExportRow('Batteries',ref))
@@ -2899,7 +2913,7 @@ async function render(){
         return `<span class="rp-level-values"><span class="rp-level-value"><b>${fmt1(quantity)}</b></span>${uncfMarkup}</span>`;
       }).join(''):'<span class="rp-level-empty">—</span>';
     };
-    const levelRows=(title,refs)=>`<tr class="rp-level-group"><th scope="rowgroup" colspan="${siteLevels.locations.length+1}">${title}</th></tr>${refs.map(ref=>`<tr class="rp-level-item"><th scope="row">${esc(ref)}</th>${siteLevels.locations.map(location=>`<td><div class="rp-level-units">${levelQuantities(ref,location)}</div></td>`).join('')}</tr>`).join('')}`;
+    const levelRows=(title,refs)=>`<tr class="rp-level-group"><th scope="rowgroup" colspan="${siteLevels.locations.length+2}">${title}</th></tr>${refs.map(ref=>`<tr class="rp-level-item"><th scope="row">${esc(ref)}</th><td class="rp-level-designation">${esc(LEVEL_DESIGNATIONS[ref]||'—')}</td>${siteLevels.locations.map(location=>`<td><div class="rp-level-units">${levelQuantities(ref,location)}</div></td>`).join('')}</tr>`).join('')}`;
     const variationMarkup=`<small class="rp-variation positive">+3M MAD</small><small class="rp-period-note">(sept26)</small>`;
     const deadWidth=total.deadRate==null?0:Math.max(0,Math.min(100,total.deadRate*100));
     const rotation=[total.refs,...total.rotation.map(list=>list.length)];
@@ -2932,10 +2946,10 @@ async function render(){
 <section class="rp-section" aria-labelledby="rp-level-title">
  <div class="rp-section-head"><h2 id="rp-level-title">Lubrifiants et batteries — quantités par site</h2>${exportButton('siteLevels','Lubrifiants et batteries — quantités par site')}</div>
  <div class="rp-card rp-table-scroll" role="region" aria-label="Quantités de lubrifiants et batteries par site" tabindex="0">
-  <table class="rp-level-table"><thead><tr><th scope="col">Référence</th>${siteLevels.locations.map(location=>`<th scope="col">${esc(location)}</th>`).join('')}</tr></thead>
+  <table class="rp-level-table"><thead><tr><th scope="col">Référence</th><th scope="col">Désignation</th>${siteLevels.locations.map(location=>`<th scope="col">${esc(location)}</th>`).join('')}</tr></thead>
   <tbody>${levelRows('Lubrifiants',siteLevels.lubricants)}${levelRows('Batteries',siteLevels.batteries)}</tbody></table>
  </div>
- <small class="rp-level-note">La quantité est affichée sans unité; UNCF_QTY apparaît en rouge. Lubrifiants : HUILE, TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905166-L, 7905178-L.</small>
+ <small class="rp-level-note">La quantité est affichée sans unité; UNCF_QTY apparaît en rouge. Les désignations sont renseignées à partir de la liste fournie. Lubrifiants : TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905160-L, 7905166-L, 7905178-L.</small>
 </section>
 <section class="rp-section" aria-labelledby="rp-rotation-title">
  <h2 id="rp-rotation-title">Stock dispo VUL / VP — références avec mouvement récent</h2>
