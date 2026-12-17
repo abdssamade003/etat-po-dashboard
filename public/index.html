@@ -2599,7 +2599,7 @@ const REPORT_LOCS=new Set(['CWSPDF','SPDF','SPDFAG','SPDFTG','SPDFMK','SPDFAS'])
 const LEVEL_LOCS=['SPDF','SPDFAS','SPDFAG','SPDFTG','SPDFMK','SPDFLI'];
 const LEVEL_LOC_SET=new Set(LEVEL_LOCS);
 const LUBRICANT_REFS=new Set(['TEXACO ATF','TEXACO-02','TEXACO-03','TEXACO-04','TEXACO-1','TEXACO-10','TEXACO-20']);
-const BATTERY_REFS=new Set(['147789-L','3703010-L','7905160-L','7905166-L','7905178-L']);
+const BATTERY_REFS=new Set(['147789-L','3703010-L','7905160','7905166-L','7905178-L']);
 const LEVEL_DESIGNATIONS={
   'TEXACO-02':'5W30',
   'TEXACO-03':'10W40',
@@ -2609,7 +2609,7 @@ const LEVEL_DESIGNATIONS={
   'TEXACO-20':'GEAR OIL GL-5',
   '147789-L':'L6',
   '3703010-L':'L5 100AH 12V',
-  '7905160-L':'L5 100AH',
+  '7905160':'L5 100AH',
   '7905166-L':'L1 12V 44Ah 360A',
   '7905178-L':'L2 12V 60 AH 510A'
 };
@@ -2949,7 +2949,7 @@ async function render(){
   <table class="rp-level-table"><thead><tr><th scope="col">Référence</th><th scope="col">Désignation</th>${siteLevels.locations.map(location=>`<th scope="col">${esc(location)}</th>`).join('')}</tr></thead>
   <tbody>${levelRows('Lubrifiants',siteLevels.lubricants)}${levelRows('Batteries',siteLevels.batteries)}</tbody></table>
  </div>
- <small class="rp-level-note">La quantité est affichée sans unité; UNCF_QTY apparaît en rouge. Les désignations sont renseignées à partir de la liste fournie. Lubrifiants : TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905160-L, 7905166-L, 7905178-L.</small>
+ <small class="rp-level-note">La quantité est affichée sans unité; UNCF_QTY apparaît en rouge. Les désignations sont renseignées à partir de la liste fournie. Lubrifiants : TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905160, 7905166-L, 7905178-L.</small>
 </section>
 <section class="rp-section" aria-labelledby="rp-rotation-title">
  <h2 id="rp-rotation-title">Stock dispo VUL / VP — références avec mouvement récent</h2>

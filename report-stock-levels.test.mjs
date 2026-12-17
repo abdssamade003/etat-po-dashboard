@@ -115,7 +115,7 @@ test('report renders QTY and red UNCF_QTY by reference and site without unit lab
   assert.match(rowFor('TEXACO-20'), /<td class="rp-level-designation">GEAR OIL GL-5<\/td>/);
   assert.match(rowFor('147789-L'), /<td class="rp-level-designation">L6<\/td>/);
   assert.match(rowFor('3703010-L'), /<td class="rp-level-designation">L5 100AH 12V<\/td>/);
-  assert.match(rowFor('7905160-L'), /<td class="rp-level-designation">L5 100AH<\/td>/);
+  assert.match(rowFor('7905160'), /<td class="rp-level-designation">L5 100AH<\/td>/);
   assert.match(rowFor('7905166-L'), /<td class="rp-level-designation">L1 12V 44Ah 360A<\/td>/);
   assert.match(rowFor('7905178-L'), /<td class="rp-level-designation">L2 12V 60 AH 510A<\/td>/);
   assert.match(texaco02, /class="rp-level-value"><b>12<\/b>/);
@@ -141,7 +141,7 @@ test('report renders QTY and red UNCF_QTY by reference and site without unit lab
   assert.match(workbook, /<c r="C3" t="inlineStr"><is><t xml:space="preserve">5W30<\/t><\/is><\/c>/);
   assert.match(workbook, /<c r="D3"><v>12<\/v><\/c>/);
   assert.match(workbook, /<c r="E3"><v>4<\/v><\/c>/);
-  assert.match(workbook, /7905160-L/);
+  assert.match(workbook, /7905160/);
   assert.match(workbook, /L5 100AH/);
   assert.match(workbook, /GEAR OIL GL-5/);
   assert.doesNotMatch(workbook, /HUILE/, 'HUILE should not be included in the Excel export');
