@@ -21,6 +21,8 @@ Pour enregistrer une seule fois les références `DFSPLPO-...` détectées par O
 
 Configurer ensuite le backend avec `PO_SHEET_WEBHOOK_URL` (URL HTTPS `/macros/s/.../exec`), `PO_SHEET_WEBHOOK_TOKEN` (le même secret que `PO_SYNC_TOKEN`) et `PO_SHEET_WRITE_PASSWORD` (le mot de passe utilisé pour déverrouiller la section PO). Le mot de passe sert à créer une session d’écriture temporaire; les secrets restent côté serveur. Quand le write-back est configuré, l’OCR écrit la valeur dans la colonne D; les synchronisations suivantes lisent cette valeur du Sheet et ne relisent pas le PDF. Sans cette configuration ou sans session autorisée, l’OCR ne démarre pas afin d’éviter des lectures coûteuses non enregistrées.
 
+Les horodatages de synchronisation des PO et du catalogue affichent la dernière modification détectée des données, et ne changent pas lors d’une actualisation sans changement.
+
 ## Déploiement
 - **Docker / Coolify / Render** : `docker build -t dongfeng . && docker run -p 3000:3000 --env-file .env dongfeng` (healthcheck `/health`).
 - **GitHub Pages** (statique, sans chat ni lecture OCR des PDF PO) : workflow `.github/workflows/pages.yml` publie `public/`. Pour activer le chat, déployer le backend ailleurs et mettre son URL dans `<meta name="df-chat-api" content="...">` de `index.html`, puis ajouter l'URL Pages dans `APP_ORIGINS`. L'OCR des références PO et leur enregistrement dans Google Sheets nécessitent le backend `server.mjs` sur la même origine.

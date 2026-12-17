@@ -1382,12 +1382,36 @@ function suggestions(){const q=$('#search').value.trim();const items=q?state.res
 function hideSuggestions(){$('#suggestions').hidden=true;$('#search').setAttribute('aria-expanded','false');}
 function prepareGeneralSearch(q){state.page='Recherche';state.review=false;state.cross=true;state.stockOnly=false;state.model='';state.category='';state.query=q;state.offset=0;}
 async function searchNow(q){clearTimeout(timer);prepareGeneralSearch(q.trim());$('#search').value=state.query;hideSuggestions();const response=await load();if(state.session?.signedIn&&state.query)try{await api('saved',{ref:state.query,kind:'query'});state.saved=[{ref:state.query,kind:'query'},...state.saved.filter(x=>x.kind!=='query'||x.ref!==state.query)];}catch{notify('Recherche effectuée. Historique non enregistré.');}return response;}
+const dfLiveSignatureKey='df-live-sheet-signature';
+const dfLiveChangedAtKey='df-live-sheet-changed-at';
+let dfLiveDataSignature=null;
+let dfLiveDataChangedAt=(()=>{try{return Number(localStorage.getItem(dfLiveChangedAtKey))||0;}catch(error){console.warn('Lecture de l’horodatage des données Sheet',error);return 0;}})();
+async function dfSheetSignature(appRows,availabilityRows){
+ const payload=new TextEncoder().encode(JSON.stringify([appRows,availabilityRows]));
+ const digest=await crypto.subtle.digest('SHA-256',payload);
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+function dfRecordSheetSnapshot(signature){
+ let previous=dfLiveDataSignature,changedAt=dfLiveDataChangedAt;
+ try{
+  previous=localStorage.getItem(dfLiveSignatureKey)??previous;
+  changedAt=Number(localStorage.getItem(dfLiveChangedAtKey))||changedAt;
+ }catch(error){console.warn('Lecture de la signature des données Sheet',error);}
+ if(previous!==signature||!changedAt){
+  changedAt=Date.now();
+  try{localStorage.setItem(dfLiveSignatureKey,signature);localStorage.setItem(dfLiveChangedAtKey,String(changedAt));}catch(error){console.warn('Enregistrement de l’horodatage des données Sheet',error);}
+ }
+ dfLiveDataSignature=signature;
+ dfLiveDataChangedAt=changedAt;
+}
 function syncPill(){
  const sync=state.metadata?.sync||{},busy=state.syncBusy;
  const mode=busy?'busy':state.syncFailed?'error':sync.state||'unconfigured';
- const time=sync.lastSuccessAt?new Date(sync.lastSuccessAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'';
- const warn=state.syncWarning?' ⚠':'';const label=busy?'Synchronisation…':mode==='synced'?'Updated '+(d=>{const p=n=>String(n).padStart(2,'0');return p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());})(new Date(Date.parse(sync.lastSuccessAt)-3600000))+warn:mode==='error'?'Échec de synchronisation':mode==='ready'?'Sheet prêt à synchroniser':'Sheet à connecter';
- const title=sync.lastSuccessAt?'Dernière synchronisation réussie : '+new Date(sync.lastSuccessAt).toLocaleString('fr-FR'):'Aucune synchronisation serveur effectuée';
+ const changedAt=dfLiveDataChangedAt||(sync.lastSuccessAt?Date.parse(sync.lastSuccessAt):0);
+ const changedDate=changedAt?new Date(changedAt):null;
+ const changedLabel=changedDate?`${String(changedDate.getMonth()+1).padStart(2,'0')}/${String(changedDate.getDate()).padStart(2,'0')} ${String(changedDate.getHours()).padStart(2,'0')}:${String(changedDate.getMinutes()).padStart(2,'0')}`:'';
+ const warn=state.syncWarning?' ⚠':'';const label=busy?'Synchronisation…':mode==='synced'?'Updated '+changedLabel+warn:mode==='error'?'Échec de synchronisation':mode==='ready'?'Sheet prêt à synchroniser':'Sheet à connecter';
+ const title=changedDate?'Données modifiées pour la dernière fois : '+changedDate.toLocaleString('fr-FR'):'Aucune modification de données enregistrée';
  return `<div class="sheet-sync" data-state="${mode}" title="${esc(title)}"><span class="sync-dot" aria-hidden="true"></span><span role="status">${esc(label)}</span>${(state.session?.admin||state.metadata?.live)?`<button data-sync ${busy?'disabled':''} aria-label="${mode==='unconfigured'?'Configurer la connexion Google Sheets':'Synchroniser les quantités depuis Google Sheets'}">${icon('refresh-cw')}</button>`:''}</div>`;
 }
 function renderSync(){document.querySelectorAll('[data-sync-slot]').forEach(el=>el.innerHTML=syncPill());icons();}
@@ -1883,6 +1907,34 @@ icons();
   stopCamera();
   if(previewUrl)URL.revokeObjectURL(previewUrl);
   workerPromise?.then(worker=>worker.terminate()).catch(error=>console.warn('OCR worker cleanup failed',error));
+ });
+})();
+</script>
+<script id="df-po-change-timestamp">
+(function(){
+ const frame=document.getElementById('po-frame');
+ const descriptor=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'srcdoc');
+ if(!frame||!descriptor?.get||!descriptor?.set)throw new Error('Impossible de suivre les changements de données PO.');
+ const replacements=[
+  ['let lastDataSignature = null;',`let lastDataSignature=null,lastDataChangedAt=0;
+try{lastDataSignature=localStorage.getItem('df-po-sheet-signature');lastDataChangedAt=Number(localStorage.getItem('df-po-sheet-changed-at'))||0;}catch(e){console.warn('Lecture de l’horodatage des données PO',e);}
+async function poDataDigest(value){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');}`],
+  ['const newSig = dataSignature(rows);','const newSig = await poDataDigest(dataSignature(rows));'],
+  ['const now = new Date();',`if(hasChanged||!lastDataChangedAt){lastDataChangedAt=Date.now();try{localStorage.setItem('df-po-sheet-changed-at',String(lastDataChangedAt));}catch(e){console.warn('Enregistrement de l’horodatage des données PO',e);}}
+     const now = new Date(lastDataChangedAt || Date.now());`],
+  ['lastDataSignature = newSig;',"lastDataSignature = newSig;\n     try{localStorage.setItem('df-po-sheet-signature',newSig);}catch(e){console.warn('Enregistrement de la signature des données PO',e);}"]
+ ];
+ function patch(html){
+  for(const [before,after] of replacements){
+   if(!html.includes(before))throw new Error('Code PO de suivi des modifications introuvable.');
+   html=html.replace(before,after);
+  }
+  return html;
+ }
+ Object.defineProperty(frame,'srcdoc',{
+  configurable:true,
+  get(){return descriptor.get.call(frame);},
+  set(html){descriptor.set.call(frame,patch(html));}
  });
 })();
 </script>
@@ -3065,6 +3117,7 @@ async function dfLiveSync(manual){
   const appCount=app.slice(1).filter(r=>(r[0]||'').trim()).length,known=(window.__dfCurrentAppRows?.().length||1)-1;
   if(appR.value.via==='jsonp'&&known>0&&appCount<known*0.5){app=window.__dfCurrentAppRows();state.syncWarning='Un filtre est actif dans l’onglet APPLICABILITE V2 : seules '+appCount+' lignes sont visibles. Stock actualisé, applicabilité conservée. Retirez le filtre (Données › Supprimer le filtre) ou utilisez une vue filtrée.';}
   const report=window.__dfApplySheet({'Copy of applicabilite1':app,'disponibilte':dispR.value.rows});
+  dfRecordSheetSnapshot(await dfSheetSignature(app,dispR.value.rows));
   state.metadata=await api('metadata?v='+encodeURIComponent(report.version));
   state.syncBusy=false;renderSync();renderModels();
   $('#real-count').textContent=state.metadata.total.toLocaleString('fr-FR');$('#model-count').textContent=state.metadata.models.length;updateSourceDate();
