@@ -22,7 +22,7 @@ test('report renders QTY and red UNCF_QTY by reference and site without unit lab
     ['SPDF', 'TEXACO-02', 'L', '12', '4', '120', '01/12/2026'],
     ['SPDF', 'TEXACO-03', 'L', '3', '0.5', '30', '01/12/2026'],
     ['SPDF', 'TEXACO-004', 'L', '100', '50', '1000', '01/12/2026'],
-    ['SPDF', '147789-L', 'PCS', '5', '2', '500', '01/12/2026'],
+    ['SPDF', '147789-L', 'PCS', '5.999', '2', '500', '01/12/2026'],
     ['SPDFAS', '7905166-L', 'PCS', '4', '1', '400', '01/12/2026'],
     ['SPDFLI', 'HUILE', 'L', '20', '10', '200', '01/12/2026'],
     ['SPDFLI', '3703010-L', 'PCS', '3', '1.5', '300', '01/12/2026'],
@@ -34,15 +34,32 @@ test('report renders QTY and red UNCF_QTY by reference and site without unit lab
   const records = ['TEXACO-02', 'TEXACO-03', 'TEXACO-004', 'HUILE', '147789-L', '7905166-L', '3703010-L']
     .map(ref => ({ ref, name: ref, applications: [] }));
   let reportView;
+  let exportClick;
+  let downloadedBlob;
+  let downloadName = '';
+  const exportStatus = { textContent: '' };
+  const FakeBlob = function (parts, options) {
+    this.parts = parts;
+    this.type = options.type;
+  };
   const document = {
-    body: { classList: { toggle() {} } },
+    body: { classList: { toggle() {} }, append() {} },
     getElementById() { return null; },
     querySelector() { return { firstChild: null, append(element) { reportView = element; }, insertBefore(element) { reportView = element; } }; },
-    createElement() {
+    createElement(tag) {
+      if (tag === 'a') {
+        return {
+          set href(value) {},
+          set download(value) { downloadName = value; },
+          click() {},
+          remove() {}
+        };
+      }
       return {
         dataset: {},
         setAttribute() {},
-        addEventListener() {},
+        addEventListener(type, handler) { if (type === 'click') exportClick = handler; },
+        querySelector() { return exportStatus; },
         innerHTML: ''
       };
     }
@@ -55,6 +72,13 @@ test('report renders QTY and red UNCF_QTY by reference and site without unit lab
     state: { page: 'Rapport', metadata: { stockSourceDate: '2026-12-10' } },
     DF_TABS: { disponibilite: 'availability', consommation: 'consumption' },
     async dfFetchTab(tab) { return { rows: tab === 'availability' ? availability : consumption }; },
+    Blob: FakeBlob,
+    URL: {
+      createObjectURL(blob) { downloadedBlob = blob; return 'blob:excel'; },
+      revokeObjectURL() {}
+    },
+    TextEncoder,
+    setTimeout() {},
     partConso12m() { return 0; },
     navigation() {},
     icons() {},
@@ -87,11 +111,26 @@ test('report renders QTY and red UNCF_QTY by reference and site without unit lab
   assert.doesNotMatch(rowFor('TEXACO ATF'), /UNCF_QTY/, 'zero UNCF_QTY values should be hidden');
   assert.match(rowFor('TEXACO-03'), /class="rp-level-value"><b>3<\/b>.*?<small>UNCF_QTY<\/small><b>0,5<\/b>/);
   assert.match(rowFor('HUILE'), /class="rp-level-value"><b>20<\/b>.*?<small>UNCF_QTY<\/small><b>10<\/b>/);
-  assert.match(rowFor('147789-L'), /class="rp-level-value"><b>5<\/b>.*?<small>UNCF_QTY<\/small><b>2<\/b>/);
+  assert.match(rowFor('147789-L'), /class="rp-level-value"><b>5,999<\/b>.*?<small>UNCF_QTY<\/small><b>2<\/b>/);
   assert.match(rowFor('7905166-L'), /class="rp-level-value"><b>4<\/b>.*?<small>UNCF_QTY<\/small><b>1<\/b>/);
   assert.match(rowFor('3703010-L'), /class="rp-level-value"><b>3<\/b>.*?<small>UNCF_QTY<\/small><b>1,5<\/b>/);
   assert.doesNotMatch(section, /<small>QTY<\/small>/, 'QTY labels should be hidden');
   assert.equal(rowFor('TEXACO-004'), '', 'unconfigured oil refs should not be included');
   assert.doesNotMatch(section, /<small>(?:PCS|LTR)<\/small>/, 'unit labels should be removed');
   assert.doesNotMatch(section, /100,0/);
+  assert.match(section, /<div class="rp-section-head"><h2 id="rp-level-title">Lubrifiants et batteries — quantités par site<\/h2><button[^>]+data-export="siteLevels"/);
+  assert.ok(exportClick, 'Excel export click handler should be registered');
+  exportClick({ target: { closest() { return { dataset: { export: 'siteLevels' } }; } } });
+  assert.match(downloadName, /^rapport-pieces-lubrifiants-batteries-sites-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const workbook = new TextDecoder().decode(downloadedBlob.parts[0]);
+  assert.match(workbook, /SPDF QTY/);
+  assert.match(workbook, /SPDF UNCF_QTY/);
+  assert.match(workbook, /TEXACO-02/);
+  assert.match(workbook, /<c r="C4"><v>12<\/v><\/c>/);
+  assert.match(workbook, /<c r="D4"><v>4<\/v><\/c>/);
+  assert.match(exportStatus.textContent, /Export Excel téléchargé/);
+  const pcsKpi = reportView.innerHTML.match(/<article class="rp-card rp-kpi"><span>Total PCS<\/span>([\s\S]*?)<\/article>/)?.[1];
+  assert.ok(pcsKpi, 'total PCS card should render');
+  assert.match(pcsKpi, /<b>110 <span class="rp-ref-unit">PCS<\/span><\/b>/);
+  assert.doesNotMatch(pcsKpi, /,999/);
 });
