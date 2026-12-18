@@ -558,7 +558,8 @@ body.page-rapport main>:not(#rapport-view){display:none!important}
 .rp-level-table{width:100%;min-width:900px;border-collapse:collapse;text-align:left}
 .rp-level-table th,.rp-level-table td{padding:12px;border-bottom:1px solid var(--glass-border);vertical-align:middle}
 .rp-level-table thead th{color:var(--ink-dim);font-size:12px;font-weight:650}
-.rp-level-table thead th:not(:first-child){text-align:center}
+.rp-level-table tfoot th{padding-top:14px;color:var(--ink-dim);font-size:12px;font-weight:650;border-top:1px solid var(--glass-border);border-bottom:0}
+.rp-level-table thead th:not(:first-child),.rp-level-table tfoot th:not(:first-child){text-align:center}
 .rp-level-table tbody th{color:var(--ink);font-size:13px;font-weight:700}
 .rp-level-table tbody tr:last-child th,.rp-level-table tbody tr:last-child td{border-bottom:0}
 .rp-level-table tbody tr.rp-level-group th{padding-top:16px;padding-bottom:8px;color:var(--accent);font-size:12px;letter-spacing:.07em;text-transform:uppercase}
@@ -2999,7 +3000,8 @@ async function render(){
  <div class="rp-section-head"><h2 id="rp-level-title">Lubrifiants et batteries — quantités par site</h2>${exportButton('siteLevels','Lubrifiants et batteries — quantités par site')}</div>
  <div class="rp-card rp-table-scroll" role="region" aria-label="Quantités de lubrifiants et batteries par site" tabindex="0">
   <table class="rp-level-table"><thead><tr><th scope="col">Référence</th><th scope="col">Désignation</th>${siteLevels.locations.map(location=>`<th scope="col">${esc(location)}</th>`).join('')}</tr></thead>
-  <tbody>${levelRows('Lubrifiants',siteLevels.lubricants)}${levelRows('Batteries',siteLevels.batteries)}</tbody></table>
+  <tbody>${levelRows('Lubrifiants',siteLevels.lubricants)}${levelRows('Batteries',siteLevels.batteries)}</tbody>
+  <tfoot><tr><th scope="col">Référence</th><th scope="col">Désignation</th>${siteLevels.locations.map(location=>`<th scope="col">${esc(location)}</th>`).join('')}</tr></tfoot></table>
  </div>
  <small class="rp-level-note">La quantité est affichée sans unité; UNCF_QTY apparaît en rouge. Les désignations sont renseignées à partir de la liste fournie. Lubrifiants : TEXACO ATF, TEXACO-02/-03/-04/-1/-10/-20. Batteries : 147789-L, 3703010-L, 7905160, 7905166-L, 7905178-L.</small>
 </section>

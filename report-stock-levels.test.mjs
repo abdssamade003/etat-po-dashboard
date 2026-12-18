@@ -100,6 +100,7 @@ test('report renders QTY and red UNCF_QTY by reference and site without unit lab
   assert.match(section, /<th scope="col">SPDFTG<\/th>/);
   assert.match(section, /<th scope="col">SPDFMK<\/th>/);
   assert.match(section, /<th scope="col">SPDFLI<\/th>/);
+  assert.match(section, /<tfoot><tr><th scope="col">Référence<\/th><th scope="col">Désignation<\/th><th scope="col">SPDF<\/th><th scope="col">SPDFAS<\/th><th scope="col">SPDFAG<\/th><th scope="col">SPDFTG<\/th><th scope="col">SPDFMK<\/th><th scope="col">SPDFLI<\/th><\/tr><\/tfoot>/);
   assert.doesNotMatch(section, /CWSPDF/);
   assert.match(section, /<th scope="rowgroup" colspan="8">Lubrifiants<\/th>/);
   assert.match(section, /<th scope="rowgroup" colspan="8">Batteries<\/th>/);
